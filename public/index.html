@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=2" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -94,8 +94,8 @@
 
         <!-- Map Route Legend -->
         <div class="map-legend" aria-hidden="true">
-          <span class="legend-item"><i class="legend-line solid"></i>当前路线</span>
-          <span class="legend-item"><i class="legend-line dashed"></i>预览路线</span>
+          <span class="legend-item"><i class="legend-line solid"></i>正在跑（绿实线）</span>
+          <span class="legend-item"><i class="legend-line dashed"></i>预测路线（玫红虚线）</span>
           <span class="legend-item"><i class="legend-road alley"></i>小区慢行</span>
         </div>
 
@@ -290,6 +290,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/main.js"></script>
+  <script type="module" src="/js/main.js?v=2"></script>
 </body>
 </html>

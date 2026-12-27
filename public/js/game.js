@@ -1187,6 +1187,7 @@ export class RiderRushGame {
             ? `<span class="risk-warn">⚠️ 预计 ${pv.lateCount} 单超时</span>`
             : `<span class="risk-ok">✅ 预计全准时</span>`;
         metricsEl.innerHTML = `
+          <span class="preview-legend-tag">🗺️ 玫红虚线预览中</span>
           <span class="synergy-pill synergy-${pv.synergyLevel}">${pv.synergyTag}</span>
           <span>增加约 +${pv.addedTime.toFixed(1)}s</span>
           ${riskHtml}

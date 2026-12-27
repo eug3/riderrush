@@ -417,60 +417,156 @@ export class CityRenderer {
     ctx.stroke();
   }
 
+  offsetPolyline(waypoints, offsetPx) {
+    if (!waypoints || waypoints.length < 2 || offsetPx === 0) return waypoints;
+    const n = waypoints.length;
+    const segNormals = [];
+    for (let i = 0; i < n - 1; i++) {
+      const dx = waypoints[i + 1].x - waypoints[i].x;
+      const dy = waypoints[i + 1].y - waypoints[i].y;
+      const len = Math.hypot(dx, dy);
+      if (len < 1e-4) {
+        segNormals.push({ nx: 0, ny: 0 });
+      } else {
+        segNormals.push({ nx: -dy / len, ny: dx / len });
+      }
+    }
+
+    const maxShift = Math.abs(offsetPx) * 1.4;
+    const result = [];
+    for (let i = 0; i < n; i++) {
+      const pt = waypoints[i];
+      let nx = 0;
+      let ny = 0;
+      if (i === 0) {
+        nx = segNormals[0].nx;
+        ny = segNormals[0].ny;
+      } else if (i === n - 1) {
+        nx = segNormals[n - 2].nx;
+        ny = segNormals[n - 2].ny;
+      } else {
+        const p = segNormals[i - 1];
+        const q = segNormals[i];
+        const sx = p.nx + q.nx;
+        const sy = p.ny + q.ny;
+        const slen = Math.hypot(sx, sy);
+        if (slen < 1e-4) {
+          nx = q.nx;
+          ny = q.ny;
+        } else {
+          const ux = sx / slen;
+          const uy = sy / slen;
+          const dot = ux * q.nx + uy * q.ny;
+          const miter = dot > 0.25 ? 1 / dot : 1;
+          const clamped = Math.min(miter, maxShift / Math.abs(offsetPx));
+          nx = ux * clamped;
+          ny = uy * clamped;
+        }
+      }
+      result.push({ ...pt, x: pt.x + nx * offsetPx, y: pt.y + ny * offsetPx });
+    }
+    return result;
+  }
+
+  drawRouteChevrons(ctx, points, spacing = 36, speed = 42, color = '#ffffff') {
+    if (!points || points.length < 2) return;
+    const offset = (this.time * speed) % spacing;
+    let distAcc = 0;
+    let nextMark = offset;
+
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    for (let i = 0; i < points.length - 1; i++) {
+      const a = points[i];
+      const b = points[i + 1];
+      const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+      if (segLen < 1) continue;
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+
+      while (nextMark <= distAcc + segLen) {
+        const t = (nextMark - distAcc) / segLen;
+        const cx = a.x + (b.x - a.x) * t;
+        const cy = a.y + (b.y - a.y) * t;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(-4, -3.5);
+        ctx.lineTo(2.5, 0);
+        ctx.lineTo(-4, 3.5);
+        ctx.stroke();
+        ctx.restore();
+        nextMark += spacing;
+      }
+      distAcc += segLen;
+    }
+    ctx.restore();
+  }
+
   drawRoutes(ctx, state) {
     const activeWps = state.activePlan?.waypoints || [];
     const preview = state.selectedOfferPreview;
     const previewWps = preview?.previewPlan?.waypoints || [];
+    const hasBoth = activeWps.length >= 2 && Boolean(preview) && previewWps.length >= 2;
 
-    // 1. Active route (solid emerald path with animated dashes/chevrons)
-    if (activeWps.length >= 2) {
+    const activePts = hasBoth ? this.offsetPolyline(activeWps, -6) : activeWps;
+    const previewPts = hasBoth ? this.offsetPolyline(previewWps, 6.5) : previewWps;
+
+    // 1. Active route (正在跑): solid bright emerald with dark outline & directional chevrons
+    if (activePts.length >= 2) {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(activeWps[0].x, activeWps[0].y);
-      for (let i = 1; i < activeWps.length; i++) {
-        ctx.lineTo(activeWps[i].x, activeWps[i].y);
+      ctx.moveTo(activePts[0].x, activePts[0].y);
+      for (let i = 1; i < activePts.length; i++) {
+        ctx.lineTo(activePts[i].x, activePts[i].y);
       }
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-      ctx.lineWidth = 11;
+      ctx.strokeStyle = '#064e3b';
+      ctx.lineWidth = 13;
       ctx.stroke();
-      ctx.strokeStyle = '#10b981';
-      ctx.lineWidth = 6.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 10.5;
       ctx.stroke();
-
-      // Animated bright flow highlight
-      ctx.setLineDash([10, 18]);
-      ctx.lineDashOffset = -this.time * 42;
-      ctx.strokeStyle = 'rgba(255,255,255,0.85)';
-      ctx.lineWidth = 2.6;
+      ctx.strokeStyle = '#00d084';
+      ctx.lineWidth = 7;
       ctx.stroke();
       ctx.restore();
+
+      this.drawRouteChevrons(ctx, activePts, 38, 44, '#ffffff');
     }
 
-    // 2. Selected offer preview route (vibrant animated dashed sky-blue path)
-    if (preview && previewWps.length >= 2) {
+    // 2. Selected offer preview route (预测路线): vivid magenta white-haloed bold dashed line
+    if (preview && previewPts.length >= 2) {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(previewWps[0].x, previewWps[0].y);
-      for (let i = 1; i < previewWps.length; i++) {
-        ctx.lineTo(previewWps[i].x, previewWps[i].y);
+      ctx.moveTo(previewPts[0].x, previewPts[0].y);
+      for (let i = 1; i < previewPts.length; i++) {
+        ctx.lineTo(previewPts[i].x, previewPts[i].y);
       }
-      ctx.strokeStyle = 'rgba(14, 165, 233, 0.25)';
-      ctx.lineWidth = 12;
+      ctx.strokeStyle = 'rgba(255, 42, 133, 0.28)';
+      ctx.lineWidth = 14;
       ctx.stroke();
 
-      ctx.setLineDash([11, 9]);
-      ctx.lineDashOffset = -this.time * 58;
-      ctx.strokeStyle = '#0284c7';
-      ctx.lineWidth = 5;
+      ctx.setLineDash([14, 10]);
+      ctx.lineDashOffset = -this.time * 54;
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 9.5;
+      ctx.stroke();
+
+      ctx.strokeStyle = '#ff2a85';
+      ctx.lineWidth = 5.5;
       ctx.stroke();
       ctx.restore();
     }
 
-    // 3. Direct soft arc between candidate shop & destination building
+    // 3. Subtle dotted magenta connector between candidate shop & destination building
     if (state.selectedOfferId) {
       const offer = state.offers.find((o) => o.id === state.selectedOfferId);
       if (offer) {
@@ -480,9 +576,9 @@ export class CityRenderer {
           const midX = (shopNode.x + destNode.x) / 2;
           const midY = (shopNode.y + destNode.y) / 2 - 48;
           ctx.save();
-          ctx.setLineDash([6, 6]);
-          ctx.strokeStyle = offer.isVip ? 'rgba(245, 158, 11, 0.85)' : 'rgba(255, 107, 53, 0.72)';
-          ctx.lineWidth = 2.6;
+          ctx.setLineDash([4, 6]);
+          ctx.strokeStyle = 'rgba(255, 42, 133, 0.35)';
+          ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(shopNode.x, shopNode.y);
           ctx.quadraticCurveTo(midX, midY, destNode.x, destNode.y);
@@ -533,9 +629,15 @@ export class CityRenderer {
         // Pulsing ring highlight
         if (isSelectedDest || isActiveDest) {
           ctx.save();
-          ctx.strokeStyle = isSelectedDest ? '#0284c7' : '#10b981';
-          ctx.lineWidth = isSelectedDest ? 3.5 + pulse * 2.5 : 3;
-          ctx.globalAlpha = 0.72 + pulse * 0.25;
+          if (isSelectedDest) {
+            ctx.setLineDash([7, 5]);
+            ctx.strokeStyle = '#ff2a85';
+            ctx.lineWidth = 4 + pulse * 2;
+          } else {
+            ctx.strokeStyle = '#00d084';
+            ctx.lineWidth = 3.2;
+          }
+          ctx.globalAlpha = 0.78 + pulse * 0.22;
           roundRectPath(ctx, left - 6, top - 6, b.w + 12, b.h + 12, 14);
           ctx.stroke();
           ctx.restore();
@@ -574,12 +676,12 @@ export class CityRenderer {
         // Doorstep node dot
         const node = CITY.nodesMap.get(b.nodeId);
         if (node) {
-          ctx.fillStyle = isSelectedDest ? '#0284c7' : isActiveDest ? '#10b981' : '#b8aa8f';
+          ctx.fillStyle = isSelectedDest ? '#ff2a85' : isActiveDest ? '#00d084' : '#b8aa8f';
           ctx.beginPath();
-          ctx.arc(node.x, node.y, isSelectedDest || isActiveDest ? 6.5 : 4.2, 0, Math.PI * 2);
+          ctx.arc(node.x, node.y, isSelectedDest || isActiveDest ? 6.8 : 4.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.strokeStyle = '#fffdf7';
-          ctx.lineWidth = 1.6;
+          ctx.lineWidth = 1.8;
           ctx.stroke();
         }
       }
@@ -601,8 +703,14 @@ export class CityRenderer {
 
       if (isSelected || isActive) {
         ctx.save();
-        ctx.strokeStyle = isSelected ? '#ff6b35' : '#ffb703';
-        ctx.lineWidth = isSelected ? 4 + pulse * 2.5 : 3.2;
+        if (isSelected) {
+          ctx.setLineDash([7, 5]);
+          ctx.strokeStyle = '#ff2a85';
+          ctx.lineWidth = 4 + pulse * 2;
+        } else {
+          ctx.strokeStyle = '#ffb703';
+          ctx.lineWidth = 3.4;
+        }
         roundRectPath(ctx, left - 6, top - 6, s.w + 12, s.h + 12, 16);
         ctx.stroke();
         ctx.restore();
@@ -646,9 +754,9 @@ export class CityRenderer {
       // Curb pickup dot on the road
       const node = CITY.nodesMap.get(s.nodeId);
       if (node) {
-        ctx.fillStyle = isSelected ? '#ff6b35' : isActive ? '#ffb703' : '#f59e0b';
+        ctx.fillStyle = isSelected ? '#ff2a85' : isActive ? '#ffb703' : '#f59e0b';
         ctx.beginPath();
-        ctx.arc(node.x, node.y, isSelected || isActive ? 7.2 : 5, 0, Math.PI * 2);
+        ctx.arc(node.x, node.y, isSelected || isActive ? 7.4 : 5, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2;
@@ -839,7 +947,7 @@ export class CityRenderer {
       const my = node.y - 22 - offsetCount * 4;
 
       ctx.save();
-      ctx.fillStyle = stop.type === 'pickup' ? '#ffb703' : '#10b981';
+      ctx.fillStyle = stop.type === 'pickup' ? '#ffb703' : '#00d084';
       ctx.beginPath();
       ctx.arc(mx, my, 11.5, 0, Math.PI * 2);
       ctx.fill();
@@ -855,28 +963,38 @@ export class CityRenderer {
       ctx.restore();
     });
 
-    // If an offer is selected, highlight its target building with a crisp "送" pin
+    // If an offer is selected, highlight BOTH candidate shop ("预取") and target building ("预送")
     if (state.selectedOfferId) {
       const offer = state.offers.find((o) => o.id === state.selectedOfferId);
       if (offer) {
-        const dest = CITY.nodesMap.get(offer.destNodeId);
-        if (dest) {
-          const bounce = Math.sin(this.time * 7) * 3;
+        const bounce = Math.sin(this.time * 7) * 3;
+        const drawPreviewPill = (nodeId, text) => {
+          const node = CITY.nodesMap.get(nodeId);
+          if (!node) return;
+          const activeOverlap = seenAtNode.get(nodeId) || 0;
+          const px = node.x + (activeOverlap > 0 ? activeOverlap * 24 + 8 : 0);
+          const py = node.y - 27 + bounce;
+          const pw = 38;
+          const ph = 21;
+
           ctx.save();
-          ctx.fillStyle = '#0284c7';
-          ctx.beginPath();
-          ctx.arc(dest.x, dest.y - 26 + bounce, 13, 0, Math.PI * 2);
+          ctx.fillStyle = '#ff2a85';
+          roundRectPath(ctx, px - pw / 2, py - ph / 2, pw, ph, 10);
           ctx.fill();
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 2.4;
           ctx.stroke();
+
           ctx.fillStyle = '#ffffff';
           ctx.font = '900 11px "Noto Sans SC", sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('送', dest.x, dest.y - 25.5 + bounce);
+          ctx.fillText(text, px, py + 0.5);
           ctx.restore();
-        }
+        };
+
+        drawPreviewPill(offer.shopNodeId, '预取');
+        drawPreviewPill(offer.destNodeId, '预送');
       }
     }
   }

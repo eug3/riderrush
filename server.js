@@ -215,7 +215,10 @@ const server = http.createServer((req, res) => {
 
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-    const cacheControl = ext === '.html' ? 'no-cache' : 'public, max-age=300';
+    const cacheControl =
+      ext === '.html' || ext === '.css' || ext === '.js'
+        ? 'no-cache'
+        : 'public, max-age=300';
 
     fs.readFile(filePath, (readErr, data) => {
       if (readErr) {
