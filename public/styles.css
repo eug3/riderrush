@@ -375,6 +375,11 @@ button {
   }
 }
 
+.weather-banner:not(.is-hidden) + .rider-pill {
+  opacity: 0;
+  pointer-events: none;
+}
+
 .rider-pill {
   position: absolute;
   top: 12px;
@@ -391,6 +396,7 @@ button {
   color: var(--ink);
   box-shadow: var(--shadow-sm);
   pointer-events: none;
+  transition: opacity 0.2s ease;
   max-width: 48%;
   white-space: nowrap;
   overflow: hidden;
@@ -1232,6 +1238,39 @@ button {
   }
 }
 
+.clock-time.is-final-countdown {
+  color: var(--accent-red);
+}
+
+.icon-btn.is-paused {
+  background: var(--accent-yellow);
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.offer-badges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.hide-mobile {
+  display: inline;
+}
+
+.rain-mini-chip {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: #e0f2fe;
+  color: #0369a1;
+  border: 1px solid #7dd3fc;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .mobile-action-bar {
   display: none;
 }
@@ -1242,6 +1281,14 @@ button {
 
 /* WeChat Mini-Game Portrait Mobile UX */
 @media (max-width: 860px) {
+  .hide-mobile {
+    display: none;
+  }
+
+  .clock-top.is-raining #hud-phase {
+    display: none;
+  }
+
   html, body {
     overflow: hidden;
     height: 100dvh;
@@ -1256,7 +1303,7 @@ button {
 
   .hud-bar {
     padding: 6px 8px;
-    gap: 6px;
+    gap: 5px;
     border-radius: 14px;
     border-width: 2px;
     align-items: center;
@@ -1268,18 +1315,30 @@ button {
 
   .clock-cluster {
     order: 1;
-    min-width: 96px;
+    min-width: 82px;
     gap: 3px;
     flex-shrink: 0;
   }
 
+  .clock-top {
+    gap: 4px;
+    justify-content: flex-start;
+  }
+
   .clock-time {
-    font-size: 16px;
+    font-size: 14.5px;
+    white-space: nowrap;
   }
 
   .phase-tag {
-    font-size: 9.5px;
-    padding: 1px 6px;
+    font-size: 9px;
+    padding: 1px 5px;
+    white-space: nowrap;
+  }
+
+  .rain-mini-chip {
+    font-size: 9px;
+    padding: 1px 5px;
   }
 
   .clock-track {
@@ -1288,20 +1347,23 @@ button {
 
   .stats-cluster {
     order: 2;
-    gap: 4px;
+    gap: 3px;
     flex: 1;
     justify-content: center;
     min-width: 0;
   }
 
   .stat-chip {
-    min-width: 0;
-    padding: 2px 6px;
+    min-width: 42px;
+    padding: 2px 5px;
     border-radius: 8px;
+    align-items: center;
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .stat-chip.stat-money {
-    min-width: 62px;
+    min-width: 54px;
   }
 
   /* Hide on-time % chip on compact portrait top bar to keep row crisp */
@@ -1310,11 +1372,13 @@ button {
   }
 
   .stat-label {
-    font-size: 9px;
+    font-size: 8.5px;
+    white-space: nowrap;
   }
 
   .stat-value {
-    font-size: 12.5px;
+    font-size: 11.5px;
+    white-space: nowrap;
   }
 
   .controls-cluster {
@@ -1333,16 +1397,16 @@ button {
   }
 
   .rank-nav-btn {
-    height: 30px;
-    padding: 0 8px;
+    height: 28px;
+    padding: 0 7px;
     font-size: 11px;
-    border-radius: 9px;
+    border-radius: 8px;
   }
 
   .icon-btn {
-    width: 30px;
-    height: 30px;
-    border-radius: 9px;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
     font-size: 13px;
   }
 
@@ -1360,6 +1424,7 @@ button {
     padding: 4px 6px;
     font-size: 11.5px;
     border-radius: 8px;
+    white-space: nowrap;
   }
 
   .hotkey-hint {
@@ -1387,13 +1452,14 @@ button {
     left: 6px;
     font-size: 10.5px;
     padding: 3px 9px;
-    max-width: 72%;
+    max-width: 78%;
   }
 
   .weather-banner {
-    top: 32px;
-    padding: 4px 10px;
+    top: 8px;
+    padding: 5px 12px;
     font-size: 11px;
+    white-space: nowrap;
   }
 
   .map-legend {
@@ -1413,9 +1479,9 @@ button {
   .turbo-btn {
     bottom: 8px;
     right: 8px;
-    width: 56px;
-    height: 56px;
-    padding: 4px 4px 8px;
+    width: 58px;
+    height: 58px;
+    padding: 4px 2px 7px;
     border-radius: 50%;
     flex-direction: column;
     justify-content: center;
@@ -1436,6 +1502,7 @@ button {
   .turbo-meta strong {
     font-size: 9.5px;
     white-space: nowrap;
+    letter-spacing: -0.02em;
   }
 
   .turbo-meta small {
@@ -1503,6 +1570,9 @@ button {
   .slot-route {
     font-size: 10.5px;
     gap: 3px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .order-dot {
@@ -1516,6 +1586,13 @@ button {
 
   .slot-meta {
     font-size: 9.5px;
+    white-space: nowrap;
+    gap: 3px;
+  }
+
+  .slot-timer-text {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .timer-bar {
@@ -1540,9 +1617,9 @@ button {
   }
 
   .offer-card {
-    flex: 0 0 158px;
+    flex: 0 0 172px;
     scroll-snap-align: start;
-    padding: 7px 9px 9px;
+    padding: 7px 9px 10px;
     gap: 4px;
     border-radius: 12px;
     border-width: 1.5px;
@@ -1554,9 +1631,18 @@ button {
     box-shadow: 0 3px 10px rgba(255, 42, 133, 0.2);
   }
 
+  .offer-head {
+    gap: 4px;
+  }
+
   .offer-shop {
+    flex: 1;
+    min-width: 0;
     font-size: 11.5px;
     gap: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .shop-icon-pill {
@@ -1567,11 +1653,24 @@ button {
   }
 
   .offer-payout {
-    font-size: 14px;
+    font-size: 13.5px;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .offer-badges {
+    gap: 3px;
+  }
+
+  .tag-mini {
+    font-size: 9.5px;
+    padding: 1px 5px;
+    white-space: nowrap;
   }
 
   .offer-dest {
     font-size: 10.5px;
+    white-space: nowrap;
   }
 
   .offer-preview-box {
@@ -1716,10 +1815,10 @@ button {
   }
 
   .rank-nav-btn {
-    width: 30px;
+    width: 28px;
     padding: 0;
     justify-content: center;
-    font-size: 14px;
+    font-size: 13px;
   }
 
   .map-legend .legend-item:nth-child(3) {

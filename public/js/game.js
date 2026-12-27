@@ -90,6 +90,7 @@ export class RiderRushGame {
       turboCooldown: 0,
       rainActive: false,
       rainRemaining: 0,
+      rainBannerRemaining: 0,
       rainSchedule: [56, 122],
       rainTriggered: new Set(),
 
@@ -289,7 +290,13 @@ export class RiderRushGame {
   updateOverlayVisibility() {
     this.dom.startOverlay.classList.toggle('is-hidden', this.state.mode !== 'intro');
     this.dom.summaryOverlay.classList.toggle('is-hidden', this.state.mode !== 'summary');
-    this.dom.pauseOverlay.classList.toggle('is-hidden', !(this.state.mode === 'playing' && this.state.paused));
+    const showPause = this.state.mode === 'playing' && this.state.paused;
+    this.dom.pauseOverlay.classList.toggle('is-hidden', !showPause);
+    this.dom.btnPause.textContent = showPause ? '▶' : '⏸';
+    this.dom.btnPause.classList.toggle('is-paused', showPause);
+    if (showPause && this.dom.pauseTimeLeft) {
+      this.dom.pauseTimeLeft.textContent = `剩余 ${this.dom.hudClock.textContent} · 计时已暂停，随时继续冲午高峰！`;
+    }
   }
 
   haptic(ms = 12) {
@@ -517,17 +524,20 @@ export class RiderRushGame {
         this.state.rainTriggered.add(startAt);
         this.state.rainActive = true;
         this.state.rainRemaining = 28;
+        this.state.rainBannerRemaining = 3.0;
         this.audio.playRain();
-        this.addToast(600, 320, '🌧️ 突发阵雨！配送费 ×1.5', '#bae6fd', 2.2);
         this.recomputePlans();
       }
+    }
+    if (this.state.rainBannerRemaining > 0) {
+      this.state.rainBannerRemaining = Math.max(0, this.state.rainBannerRemaining - dt);
     }
     if (this.state.rainActive) {
       this.state.rainRemaining -= dt;
       if (this.state.rainRemaining <= 0) {
         this.state.rainActive = false;
         this.state.rainRemaining = 0;
-        this.addToast(600, 320, '☀️ 雨停放晴啦，车速恢复', '#fde68a', 1.8);
+        this.state.rainBannerRemaining = 0;
         this.recomputePlans();
       }
     }
@@ -991,10 +1001,14 @@ export class RiderRushGame {
   }
 
   renderHUD() {
-    const minsTotal = Math.min(ROUND_DURATION, Math.floor(this.state.elapsed));
-    const hour = 11 + Math.floor(minsTotal / 60);
-    const mins = minsTotal % 60;
-    this.dom.hudClock.textContent = `${String(hour).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+    const remainingSec = Math.max(0, Math.ceil(ROUND_DURATION - this.state.elapsed));
+    const mins = Math.floor(remainingSec / 60);
+    const secs = remainingSec % 60;
+    this.dom.hudClock.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    this.dom.hudClock.classList.toggle(
+      'is-final-countdown',
+      this.state.mode === 'playing' && remainingSec <= 15
+    );
     this.dom.hudClockBar.style.width = `${Math.min(100, (this.state.elapsed / ROUND_DURATION) * 100)}%`;
 
     const phase = this.getPhaseInfo();
@@ -1013,14 +1027,25 @@ export class RiderRushGame {
     this.dom.hudCombo.textContent = `×${comboMult.toFixed(1)}`;
     this.dom.hudComboChip.classList.toggle('is-hot', this.state.combo >= 3);
 
-    this.dom.weatherBanner.classList.toggle('is-hidden', !this.state.rainActive);
+    const showRainBanner = this.state.rainActive && this.state.rainBannerRemaining > 0;
+    this.dom.weatherBanner.classList.toggle('is-hidden', !showRainBanner);
     if (this.state.rainActive) {
-      this.dom.weatherTimer.textContent = `${Math.ceil(this.state.rainRemaining)}s`;
+      const rainSec = Math.ceil(this.state.rainRemaining);
+      this.dom.weatherTimer.textContent = `${rainSec}s`;
+      if (this.dom.hudRainChip) {
+        this.dom.hudRainChip.classList.remove('is-hidden');
+        this.dom.hudRainChip.textContent = `🌧️ ${rainSec}s`;
+      }
+    } else if (this.dom.hudRainChip) {
+      this.dom.hudRainChip.classList.add('is-hidden');
+    }
+    if (this.dom.clockTop) {
+      this.dom.clockTop.classList.toggle('is-raining', this.state.rainActive);
     }
 
     const nextStop = this.state.activePlan?.stops?.[0];
     if (!nextStop) {
-      this.dom.riderStatusText.textContent = '待命中 · 点击右侧订单查看顺路预览';
+      this.dom.riderStatusText.textContent = '待命中 · 点选订单查看顺路预览';
     } else {
       const strat = STRATEGY_NAMES[this.state.strategy];
       this.dom.riderStatusText.textContent = `[${strat}] 下一站：${nextStop.label}（约 ${Math.max(1, Math.round(nextStop.eta))}s）`;
@@ -1033,14 +1058,14 @@ export class RiderRushGame {
       btn.disabled = false;
       btn.classList.add('is-active');
       btn.classList.remove('is-cooldown');
-      this.dom.turboLabel.textContent = `冲刺中 ${this.state.turboRemaining.toFixed(1)}s`;
+      this.dom.turboLabel.textContent = `冲${this.state.turboRemaining.toFixed(1)}s`;
       this.dom.turboSub.textContent = '电驴全速狂飙 +65%';
       this.dom.turboBar.style.width = `${(this.state.turboRemaining / TURBO_DURATION) * 100}%`;
     } else if (this.state.turboCooldown > 0) {
       btn.disabled = true;
       btn.classList.remove('is-active');
       btn.classList.add('is-cooldown');
-      this.dom.turboLabel.textContent = `充能${Math.ceil(this.state.turboCooldown)}s`;
+      this.dom.turboLabel.textContent = `${Math.ceil(this.state.turboCooldown)}s`;
       this.dom.turboSub.textContent = '电驴电池冷却中';
       this.dom.turboBar.style.width = `${((TURBO_COOLDOWN - this.state.turboCooldown) / TURBO_COOLDOWN) * 100}%`;
     } else {
@@ -1057,7 +1082,7 @@ export class RiderRushGame {
     this.dom.bagCount.textContent = `${count} / ${MAX_BAG_SIZE}`;
     this.dom.bagCount.classList.toggle('is-full', count >= MAX_BAG_SIZE);
 
-    const sig = this.state.activeOrders.map((o) => `${o.id}:${o.status}`).join('|');
+    const sig = `${this.state.rainActive}|` + this.state.activeOrders.map((o) => `${o.id}:${o.status}`).join('|');
     if (forceRebuild || sig !== this.lastBagSignature) {
       this.lastBagSignature = sig;
       const frag = document.createDocumentFragment();
@@ -1072,7 +1097,8 @@ export class RiderRushGame {
           el.dataset.orderId = ord.id;
           const statusLabel = ord.status === 'to_pickup' ? '去取货' : '配送中';
           const statusCls = ord.status === 'to_pickup' ? 'status-pickup' : 'status-dropoff';
-          const rainTag = ord.acceptedInRain || this.state.rainActive ? ' · 雨天×1.5' : '';
+          const rainFull = ord.acceptedInRain || this.state.rainActive ? ' · 雨天×1.5' : '';
+          const rainShort = ord.acceptedInRain || this.state.rainActive ? '🌧' : '';
           const shortDest = `${ord.compoundName.slice(0, 2)}${ord.buildingLabel}`;
           el.innerHTML = `
             <div class="slot-row">
@@ -1084,7 +1110,7 @@ export class RiderRushGame {
               <span class="status-pill ${statusCls}">${statusLabel}</span>
             </div>
             <div class="slot-meta">
-              <span>${ord.isVip ? '🌟 ' : ''}¥${ord.payout.toFixed(1)}${rainTag}</span>
+              <span>${ord.isVip ? '🌟' : ''}${rainShort}¥${ord.payout.toFixed(1)}<span class="slot-full-route">${rainFull}</span></span>
               <span class="slot-timer-text" data-timer-for="${ord.id}">--s</span>
             </div>
             <div class="timer-bar"><div class="timer-fill" data-bar-for="${ord.id}"></div></div>
@@ -1108,7 +1134,7 @@ export class RiderRushGame {
       slotEl.classList.toggle('is-late', isLate);
       slotEl.classList.toggle('is-urgent', isUrgent);
       timerEl.classList.toggle('is-danger', isLate || isUrgent);
-      timerEl.textContent = isLate ? `超时 ${Math.abs(Math.floor(ord.timeLeft))}s` : `剩 ${Math.ceil(ord.timeLeft)}s`;
+      timerEl.textContent = isLate ? `-${Math.abs(Math.floor(ord.timeLeft))}s` : `${Math.ceil(ord.timeLeft)}s`;
 
       barEl.style.width = `${pct}%`;
       barEl.className = `timer-fill ${isLate || pct < 25 ? 'is-danger' : pct < 50 ? 'is-warn' : ''}`;
@@ -1137,6 +1163,8 @@ export class RiderRushGame {
             ? `<span class="tag-mini tag-rain">雨天×1.5</span>`
             : '';
           const vipBadge = offer.isVip ? `<span class="tag-mini tag-vip">🌟豪客</span>` : '';
+          const badgesRow =
+            vipBadge || rainBonus ? `<div class="offer-badges">${vipBadge}${rainBonus}</div>` : '';
           const displayPay = (offer.payout * (this.state.rainActive ? RAIN_FEE_MULT : 1)).toFixed(1);
 
           let previewHtml = '';
@@ -1156,13 +1184,13 @@ export class RiderRushGame {
               <div class="offer-shop">
                 <span class="shop-icon-pill" style="background:${offer.shopColor}22">${offer.shopIcon}</span>
                 <span>${offer.shopName}</span>
-                ${vipBadge}
               </div>
-              <div class="offer-payout">${rainBonus}¥${displayPay}</div>
+              <div class="offer-payout">¥${displayPay}</div>
             </div>
+            ${badgesRow}
             <div class="offer-dest">
-              <span>送至 <strong>${offer.destName}</strong></span>
-              <span>时限 ${offer.deliveryLimit}s</span>
+              <span>送 <strong>${offer.destName}</strong></span>
+              <span>${offer.deliveryLimit}s</span>
             </div>
             ${previewHtml}
             <div class="offer-expire-track"><div class="offer-expire-fill" data-expire-bar="${offer.id}"></div></div>
