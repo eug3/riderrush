@@ -421,57 +421,6 @@ export class CityRenderer {
     ctx.stroke();
   }
 
-  offsetPolyline(waypoints, offsetPx) {
-    if (!waypoints || waypoints.length < 2 || offsetPx === 0) return waypoints;
-    const n = waypoints.length;
-    const segNormals = [];
-    for (let i = 0; i < n - 1; i++) {
-      const dx = waypoints[i + 1].x - waypoints[i].x;
-      const dy = waypoints[i + 1].y - waypoints[i].y;
-      const len = Math.hypot(dx, dy);
-      if (len < 1e-4) {
-        segNormals.push({ nx: 0, ny: 0 });
-      } else {
-        segNormals.push({ nx: -dy / len, ny: dx / len });
-      }
-    }
-
-    const maxShift = Math.abs(offsetPx) * 1.4;
-    const result = [];
-    for (let i = 0; i < n; i++) {
-      const pt = waypoints[i];
-      let nx = 0;
-      let ny = 0;
-      if (i === 0) {
-        nx = segNormals[0].nx;
-        ny = segNormals[0].ny;
-      } else if (i === n - 1) {
-        nx = segNormals[n - 2].nx;
-        ny = segNormals[n - 2].ny;
-      } else {
-        const p = segNormals[i - 1];
-        const q = segNormals[i];
-        const sx = p.nx + q.nx;
-        const sy = p.ny + q.ny;
-        const slen = Math.hypot(sx, sy);
-        if (slen < 1e-4) {
-          nx = q.nx;
-          ny = q.ny;
-        } else {
-          const ux = sx / slen;
-          const uy = sy / slen;
-          const dot = ux * q.nx + uy * q.ny;
-          const miter = dot > 0.25 ? 1 / dot : 1;
-          const clamped = Math.min(miter, maxShift / Math.abs(offsetPx));
-          nx = ux * clamped;
-          ny = uy * clamped;
-        }
-      }
-      result.push({ ...pt, x: pt.x + nx * offsetPx, y: pt.y + ny * offsetPx });
-    }
-    return result;
-  }
-
   drawRouteChevrons(ctx, points, spacing = 36, speed = 42, color = '#ffffff') {
     if (!points || points.length < 2) return;
     const offset = (this.time * speed) % spacing;
@@ -512,23 +461,121 @@ export class CityRenderer {
   }
 
   drawRoutes(ctx, state) {
-    const activeWps = state.activePlan?.waypoints || [];
+    const r = state.rider;
+    let liveActiveWps = [];
+    if (state.activeOrders?.length > 0 && state.travelWaypoints?.length > 0) {
+      const firstTw = state.travelWaypoints[0];
+      const startIdx = Math.hypot(firstTw.x - r.x, firstTw.y - r.y) <= 0.5 ? 1 : 0;
+      liveActiveWps = [
+        { x: r.x, y: r.y, nodeId: r.currentNodeId || null },
+        ...state.travelWaypoints.slice(startIdx)
+      ];
+    } else {
+      liveActiveWps = state.activePlan?.waypoints || [];
+    }
+
     const preview = state.selectedOfferPreview;
-    const previewWps = preview?.previewPlan?.waypoints || [];
-    const hasBoth = activeWps.length >= 2 && Boolean(preview) && previewWps.length >= 2;
+    const diff = preview?.routeDiff;
 
-    const activePts = hasBoth ? this.offsetPolyline(activeWps, -6) : activeWps;
-    const previewPts = hasBoth ? this.offsetPolyline(previewWps, 6.5) : previewWps;
+    let activeKeptPts = liveActiveWps;
+    let activeReplacedPts = [];
+    let extensionPts = [];
+    let junctionPoint = null;
 
-    // 1. Active route (正在跑): solid bright emerald with dark outline & directional chevrons
-    if (activePts.length >= 2) {
+    if (preview && diff && diff.mode !== 'empty') {
+      if (diff.mode === 'standalone') {
+        activeKeptPts = [];
+        activeReplacedPts = [];
+        extensionPts =
+          diff.extensionWaypoints.length >= 2
+            ? [
+                { x: r.x, y: r.y, nodeId: r.currentNodeId || null },
+                ...diff.extensionWaypoints.slice(1)
+              ]
+            : diff.extensionWaypoints;
+        junctionPoint = null;
+      } else if (diff.mode === 'fully_covered') {
+        activeKeptPts = liveActiveWps;
+        activeReplacedPts = [];
+        extensionPts = [];
+        junctionPoint = null;
+      } else if (diff.mode === 'append') {
+        activeKeptPts = liveActiveWps;
+        activeReplacedPts = [];
+        extensionPts = diff.extensionWaypoints;
+        junctionPoint = diff.junctionPoint;
+      } else if (diff.mode === 'branch') {
+        const tailCount = (preview.currentPlan?.waypoints?.length || 0) - 1 - diff.sharedPrefixIndex;
+        const cand = liveActiveWps.length - 1 - tailCount;
+        const matchesJunction = (wp) =>
+          Boolean(
+            diff.junctionPoint &&
+              ((wp.nodeId && diff.junctionPoint.nodeId && wp.nodeId === diff.junctionPoint.nodeId) ||
+                Math.hypot(wp.x - diff.junctionPoint.x, wp.y - diff.junctionPoint.y) <= 2)
+          );
+
+        let liveBranchIdx = -1;
+        if (cand >= 0 && cand < liveActiveWps.length && matchesJunction(liveActiveWps[cand])) {
+          liveBranchIdx = cand;
+        } else {
+          liveBranchIdx = liveActiveWps.findIndex(matchesJunction);
+        }
+
+        if (liveBranchIdx >= 0) {
+          activeKeptPts = liveActiveWps.slice(0, liveBranchIdx + 1);
+          activeReplacedPts = liveActiveWps.slice(liveBranchIdx);
+        } else {
+          activeKeptPts = [];
+          activeReplacedPts = liveActiveWps;
+        }
+        extensionPts = diff.extensionWaypoints;
+        junctionPoint = diff.junctionPoint;
+      } else if (diff.mode === 'reroute') {
+        activeKeptPts = [];
+        activeReplacedPts = liveActiveWps;
+        extensionPts =
+          diff.extensionWaypoints.length >= 2
+            ? [
+                { x: r.x, y: r.y, nodeId: r.currentNodeId || null },
+                ...diff.extensionWaypoints.slice(1)
+              ]
+            : diff.extensionWaypoints;
+        junctionPoint = null;
+      }
+    }
+
+    // 1. Dimmed old active tail that would be replaced by a branch/reroute
+    if (activeReplacedPts.length >= 2) {
+      ctx.save();
+      ctx.globalAlpha = 0.42;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(activeReplacedPts[0].x, activeReplacedPts[0].y);
+      for (let i = 1; i < activeReplacedPts.length; i++) {
+        ctx.lineTo(activeReplacedPts[i].x, activeReplacedPts[i].y);
+      }
+      ctx.strokeStyle = '#064e3b';
+      ctx.lineWidth = 10;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.strokeStyle = '#00d084';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // 2. Active kept route (正在跑): solid bright emerald with dark outline & directional chevrons
+    if (activeKeptPts.length >= 2) {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(activePts[0].x, activePts[0].y);
-      for (let i = 1; i < activePts.length; i++) {
-        ctx.lineTo(activePts[i].x, activePts[i].y);
+      ctx.moveTo(activeKeptPts[0].x, activeKeptPts[0].y);
+      for (let i = 1; i < activeKeptPts.length; i++) {
+        ctx.lineTo(activeKeptPts[i].x, activeKeptPts[i].y);
       }
       ctx.strokeStyle = '#064e3b';
       ctx.lineWidth = 13;
@@ -541,18 +588,18 @@ export class CityRenderer {
       ctx.stroke();
       ctx.restore();
 
-      this.drawRouteChevrons(ctx, activePts, 38, 44, '#ffffff');
+      this.drawRouteChevrons(ctx, activeKeptPts, 38, 44, '#ffffff');
     }
 
-    // 2. Selected offer preview route (预测路线): vivid magenta white-haloed bold dashed line
-    if (preview && previewPts.length >= 2) {
+    // 3. Magenta dashed extension line (延长线): halo + animated white backing + vivid magenta dashes
+    if (extensionPts.length >= 2) {
       ctx.save();
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(previewPts[0].x, previewPts[0].y);
-      for (let i = 1; i < previewPts.length; i++) {
-        ctx.lineTo(previewPts[i].x, previewPts[i].y);
+      ctx.moveTo(extensionPts[0].x, extensionPts[0].y);
+      for (let i = 1; i < extensionPts.length; i++) {
+        ctx.lineTo(extensionPts[i].x, extensionPts[i].y);
       }
       ctx.strokeStyle = 'rgba(255, 42, 133, 0.28)';
       ctx.lineWidth = 14;
@@ -561,16 +608,37 @@ export class CityRenderer {
       ctx.setLineDash([14, 10]);
       ctx.lineDashOffset = -this.time * 54;
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 9.5;
+      ctx.lineWidth = 10;
       ctx.stroke();
 
       ctx.strokeStyle = '#ff2a85';
-      ctx.lineWidth = 5.5;
+      ctx.lineWidth = 6;
       ctx.stroke();
       ctx.restore();
     }
 
-    // 3. Subtle dotted magenta connector between candidate shop & destination building
+    // 4. Junction handoff marker where emerald route meets magenta extension line
+    if (junctionPoint && extensionPts.length >= 2) {
+      const pulse = 0.5 + 0.5 * Math.sin(this.time * 6.5);
+      ctx.save();
+      ctx.fillStyle = 'rgba(255, 42, 133, 0.35)';
+      ctx.beginPath();
+      ctx.arc(junctionPoint.x, junctionPoint.y, 11 + pulse * 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(junctionPoint.x, junctionPoint.y, 7.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#ff2a85';
+      ctx.beginPath();
+      ctx.arc(junctionPoint.x, junctionPoint.y, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 5. Subtle dotted magenta connector between candidate shop & destination building
     if (state.selectedOfferId) {
       const offer = state.offers.find((o) => o.id === state.selectedOfferId);
       if (offer) {

@@ -105,10 +105,11 @@ export class RiderRushGame {
         moving: false
       },
 
-      toasts: []
+      toasts: [],
+      travelWaypoints: []
     };
 
-    this.travelWaypoints = [];
+    this.travelWaypoints = this.state.travelWaypoints;
 
     this.spawnOffer({ forceNormal: true });
     this.spawnOffer({ forceNormal: true });
@@ -295,7 +296,7 @@ export class RiderRushGame {
     this.dom.btnPause.textContent = showPause ? '▶' : '⏸';
     this.dom.btnPause.classList.toggle('is-paused', showPause);
     if (showPause && this.dom.pauseTimeLeft) {
-      this.dom.pauseTimeLeft.textContent = `剩余 ${this.dom.hudClock.textContent} · 计时已暂停，随时继续冲午高峰！`;
+      this.dom.pauseTimeLeft.textContent = `剩余 ${this.dom.hudClock.textContent} · 计时已暂停，随时继续跑单！`;
     }
   }
 
@@ -455,6 +456,7 @@ export class RiderRushGame {
     );
 
     this.travelWaypoints = this.state.activePlan.waypoints.slice(1).map((wp) => ({ ...wp }));
+    this.state.travelWaypoints = this.travelWaypoints;
 
     if (this.state.selectedOfferId) {
       const offer = this.state.offers.find((o) => o.id === this.state.selectedOfferId);
@@ -574,6 +576,8 @@ export class RiderRushGame {
       if (hadEvents || this.travelWaypoints.length === 0) {
         this.recomputePlans();
         offersChanged = true;
+      } else {
+        this.recomputePreviewOnly();
       }
     }
 
@@ -1239,7 +1243,7 @@ export class RiderRushGame {
             ? `<span class="risk-warn">⚠️ 预计 ${pv.lateCount} 单超时</span>`
             : `<span class="risk-ok">✅ 预计全准时</span>`;
         metricsEl.innerHTML = `
-          <span class="preview-legend-tag">🗺️ 玫红虚线预览中</span>
+          <span class="preview-legend-tag">🗺️ 玫红延长线预览</span>
           <span class="synergy-pill synergy-${pv.synergyLevel}">${pv.synergyTag}</span>
           <span>增加约 +${pv.addedTime.toFixed(1)}s</span>
           ${riskHtml}

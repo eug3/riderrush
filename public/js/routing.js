@@ -281,6 +281,91 @@ export function planRoute(riderState, orders, strategy = 'greedy', speedMult = 1
   return buildPlanDetails(riderState, orders, stops, speedMult);
 }
 
+function sameWaypoint(a, b) {
+  if (!a || !b) return false;
+  if (a.nodeId && b.nodeId) return a.nodeId === b.nodeId;
+  return Math.hypot(a.x - b.x, a.y - b.y) <= 1.0;
+}
+
+export function computePreviewRouteDiff(currentWaypoints, previewWaypoints) {
+  if (!previewWaypoints || previewWaypoints.length < 2) {
+    return {
+      mode: 'empty',
+      sharedPrefixIndex: -1,
+      activeKeptWaypoints: currentWaypoints || [],
+      activeReplacedWaypoints: [],
+      extensionWaypoints: [],
+      junctionPoint: null,
+      startsFromRider: false
+    };
+  }
+
+  if (!currentWaypoints || currentWaypoints.length < 2) {
+    return {
+      mode: 'standalone',
+      sharedPrefixIndex: 0,
+      activeKeptWaypoints: [],
+      activeReplacedWaypoints: [],
+      extensionWaypoints: previewWaypoints,
+      junctionPoint: null,
+      startsFromRider: true
+    };
+  }
+
+  const maxLen = Math.min(currentWaypoints.length, previewWaypoints.length);
+  let matchedLen = 0;
+  while (matchedLen < maxLen && sameWaypoint(currentWaypoints[matchedLen], previewWaypoints[matchedLen])) {
+    matchedLen += 1;
+  }
+  const prefixEnd = matchedLen > 0 ? matchedLen - 1 : 0;
+
+  if (prefixEnd === currentWaypoints.length - 1 && prefixEnd === previewWaypoints.length - 1) {
+    return {
+      mode: 'fully_covered',
+      sharedPrefixIndex: prefixEnd,
+      activeKeptWaypoints: currentWaypoints,
+      activeReplacedWaypoints: [],
+      extensionWaypoints: [],
+      junctionPoint: null,
+      startsFromRider: false
+    };
+  }
+
+  if (prefixEnd === currentWaypoints.length - 1) {
+    return {
+      mode: 'append',
+      sharedPrefixIndex: prefixEnd,
+      activeKeptWaypoints: currentWaypoints,
+      activeReplacedWaypoints: [],
+      extensionWaypoints: previewWaypoints.slice(prefixEnd),
+      junctionPoint: previewWaypoints[prefixEnd],
+      startsFromRider: false
+    };
+  }
+
+  if (prefixEnd > 0) {
+    return {
+      mode: 'branch',
+      sharedPrefixIndex: prefixEnd,
+      activeKeptWaypoints: currentWaypoints.slice(0, prefixEnd + 1),
+      activeReplacedWaypoints: currentWaypoints.slice(prefixEnd),
+      extensionWaypoints: previewWaypoints.slice(prefixEnd),
+      junctionPoint: previewWaypoints[prefixEnd],
+      startsFromRider: false
+    };
+  }
+
+  return {
+    mode: 'reroute',
+    sharedPrefixIndex: 0,
+    activeKeptWaypoints: [],
+    activeReplacedWaypoints: currentWaypoints,
+    extensionWaypoints: previewWaypoints,
+    junctionPoint: previewWaypoints[0],
+    startsFromRider: true
+  };
+}
+
 export function evaluateOfferPreview(
   riderState,
   activeOrders,
@@ -302,6 +387,7 @@ export function evaluateOfferPreview(
     strategy,
     speedMult
   );
+  const routeDiff = computePreviewRouteDiff(currentPlan.waypoints, previewPlan.waypoints);
 
   const addedTime = Math.max(0, previewPlan.totalTime - currentPlan.totalTime);
   const standaloneTime = Math.max(0.1, standalonePlan.totalTime);
@@ -329,6 +415,7 @@ export function evaluateOfferPreview(
   return {
     currentPlan,
     previewPlan,
+    routeDiff,
     addedTime,
     standaloneTime,
     efficiencyRatio,

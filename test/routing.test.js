@@ -6,7 +6,11 @@ import {
   getShortestPathBetweenNodes,
   computePathFromRider
 } from '../public/js/city.js';
-import { planRoute, evaluateOfferPreview } from '../public/js/routing.js';
+import {
+  planRoute,
+  evaluateOfferPreview,
+  computePreviewRouteDiff
+} from '../public/js/routing.js';
 
 function assertPrecedence(plan, orders) {
   const seenPickup = new Set();
@@ -207,4 +211,131 @@ test('evaluateOfferPreview classifies synergy and reports added travel time', ()
 
   const firstOrderPv = evaluateOfferPreview(rider, [], onTheWayOffer, 'greedy', 1);
   assert.equal(firstOrderPv.synergyTag, '首单直达');
+});
+
+test('computePreviewRouteDiff handles standalone, append, branch, fully_covered, and reroute modes', () => {
+  const rider = { x: 600, y: 415, currentNodeId: 'hub', edgeFrom: null, edgeTo: null };
+
+  // 1. standalone (no active orders)
+  const standaloneOffer = {
+    id: 'cand_solo',
+    shopNodeId: 'shop_ramen',
+    shopName: '一碗拉面',
+    destNodeId: 'b_jin_2',
+    destName: '锦绣城 2栋',
+    deliveryLimit: 45,
+    color: '#0ea5e9'
+  };
+  const pvStandalone = evaluateOfferPreview(rider, [], standaloneOffer, 'greedy', 1);
+  assert.equal(pvStandalone.routeDiff.mode, 'standalone');
+  assert.equal(pvStandalone.routeDiff.startsFromRider, true);
+  assert.deepEqual(pvStandalone.routeDiff.extensionWaypoints, pvStandalone.previewPlan.waypoints);
+  assert.equal(pvStandalone.routeDiff.activeKeptWaypoints.length, 0);
+
+  // 2. append (pure tail extension from last active stop b_wu_1, NOT from rider)
+  const activeClose = [
+    {
+      id: 'act_close',
+      shopNodeId: 'shop_fruit',
+      shopName: '鲜果切铺',
+      destNodeId: 'b_wu_1',
+      destName: '梧桐阁 1栋',
+      status: 'picked_up',
+      timeLeft: 40,
+      color: '#10b981'
+    }
+  ];
+  const pvAppend = evaluateOfferPreview(rider, activeClose, standaloneOffer, 'greedy', 1);
+  assert.equal(pvAppend.routeDiff.mode, 'append');
+  assert.equal(pvAppend.routeDiff.startsFromRider, false);
+  assert.equal(pvAppend.routeDiff.extensionWaypoints[0].nodeId, 'b_wu_1');
+  assert.equal(pvAppend.routeDiff.junctionPoint.nodeId, 'b_wu_1');
+  assert.equal(pvAppend.routeDiff.activeReplacedWaypoints.length, 0);
+
+  // 3. branch (shared prefix from rider up to r_guihua_gate, then forks before b_gui_1)
+  const activeGui = [
+    {
+      id: 'act_gui',
+      shopNodeId: 'shop_burger',
+      shopName: '阿强汉堡',
+      destNodeId: 'b_gui_1',
+      destName: '桂花里 1栋',
+      status: 'picked_up',
+      timeLeft: 60,
+      color: '#10b981'
+    }
+  ];
+  const pvBranch = evaluateOfferPreview(rider, activeGui, standaloneOffer, 'greedy', 1);
+  assert.equal(pvBranch.routeDiff.mode, 'branch');
+  assert.equal(pvBranch.routeDiff.startsFromRider, false);
+  assert.ok(pvBranch.routeDiff.sharedPrefixIndex > 0);
+  assert.deepEqual(pvBranch.routeDiff.extensionWaypoints[0], pvBranch.routeDiff.junctionPoint);
+  assert.deepEqual(
+    pvBranch.routeDiff.activeKeptWaypoints[pvBranch.routeDiff.activeKeptWaypoints.length - 1],
+    pvBranch.routeDiff.junctionPoint
+  );
+  assert.deepEqual(
+    pvBranch.routeDiff.activeReplacedWaypoints[0],
+    pvBranch.routeDiff.junctionPoint
+  );
+
+  // 4. fully_covered (exact same shop & destination as active order)
+  const activeSame = [
+    {
+      id: 'act_same',
+      shopNodeId: 'shop_tea',
+      shopName: '波波奶茶',
+      destNodeId: 'b_sun_1',
+      destName: '阳光苑 1栋',
+      status: 'to_pickup',
+      timeLeft: 50,
+      color: '#ef476f'
+    }
+  ];
+  const sameOffer = {
+    id: 'cand_same',
+    shopNodeId: 'shop_tea',
+    shopName: '波波奶茶',
+    destNodeId: 'b_sun_1',
+    destName: '阳光苑 1栋',
+    deliveryLimit: 50,
+    color: '#118ab2'
+  };
+  const pvCovered = evaluateOfferPreview(rider, activeSame, sameOffer, 'greedy', 1);
+  assert.equal(pvCovered.routeDiff.mode, 'fully_covered');
+  assert.equal(pvCovered.routeDiff.extensionWaypoints.length, 0);
+  assert.equal(pvCovered.routeDiff.activeReplacedWaypoints.length, 0);
+
+  // 5. reroute (immediate divergence at hub toward closer opposite-side stop)
+  const activeWest = [
+    {
+      id: 'act_west',
+      shopNodeId: 'shop_tea',
+      shopName: '波波奶茶',
+      destNodeId: 'b_star_1',
+      destName: '星海湾 1栋',
+      status: 'to_pickup',
+      timeLeft: 60,
+      color: '#ef476f'
+    }
+  ];
+  const eastOffer = {
+    id: 'cand_east',
+    shopNodeId: 'shop_chicken',
+    shopName: '脆皮炸鸡',
+    destNodeId: 'b_jin_2',
+    destName: '锦绣城 2栋',
+    deliveryLimit: 50,
+    color: '#f59e0b'
+  };
+  const pvReroute = evaluateOfferPreview(rider, activeWest, eastOffer, 'greedy', 1);
+  assert.equal(pvReroute.routeDiff.mode, 'reroute');
+  assert.equal(pvReroute.routeDiff.startsFromRider, true);
+  assert.equal(pvReroute.routeDiff.activeKeptWaypoints.length, 0);
+  assert.ok(pvReroute.routeDiff.activeReplacedWaypoints.length >= 2);
+
+  // Edge guard: empty preview waypoints
+  const emptyDiff = computePreviewRouteDiff(pvAppend.currentPlan.waypoints, []);
+  assert.equal(emptyDiff.mode, 'empty');
+  assert.equal(emptyDiff.extensionWaypoints.length, 0);
 });
