@@ -1608,23 +1608,26 @@ export class CityRenderer {
 
     const bob = Math.sin(this.time * 4.2) * 3;
     const isTiny = this.cssWidth <= 500;
+    const spreadBase = isTiny ? 11.5 : 16;
+    const spreadWorld = (spreadBase * 2 + 3) / Math.max(0.25, this.scale);
     for (const [shopNodeId, list] of byShop.entries()) {
       const shop = CITY.shopsMap.get(shopNodeId);
       if (!shop) continue;
       const isBottomRow = shop.y > 500;
 
       list.slice(0, 3).forEach((offer, idx) => {
-        const bx = shop.x + (idx - (Math.min(list.length, 3) - 1) / 2) * 44;
-        const by = isBottomRow ? shop.y - 30 : shop.y + 30;
-        const screenPt = this.project(bx, by, 28 + bob + (idx % 2) * 3);
+        const bx = shop.x + (idx - (Math.min(list.length, 3) - 1) / 2) * spreadWorld;
+        const by = isBottomRow ? shop.y + 46 : shop.y - 40;
+        const bz = (isBottomRow ? -4 : 66) + bob;
+        const screenPt = this.project(bx, by, bz);
         const isSelected = offer.id === state.selectedOfferId;
-        const radius = isTiny ? (isSelected ? 12.5 : 10.5) : isSelected ? 17.5 : 15;
+        const radius = isTiny ? (isSelected ? 12 : 10) : isSelected ? 17 : 14.5;
 
         this.bubbleHitboxes.push({
           offerId: offer.id,
           sx: screenPt.x,
           sy: screenPt.y,
-          sr: radius + (this.scale < 0.45 ? 10 : 5)
+          sr: radius + (this.scale < 0.45 ? 9 : 5)
         });
 
         ctx.save();
@@ -1637,7 +1640,7 @@ export class CityRenderer {
         ctx.stroke();
 
         ctx.fillStyle = isSelected ? '#ffffff' : '#1f2937';
-        ctx.font = `800 ${isTiny ? 8.2 : 10.5}px "Fredoka", "Noto Sans SC", sans-serif`;
+        ctx.font = `800 ${isTiny ? 8.0 : 10.2}px "Fredoka", "Noto Sans SC", sans-serif`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(
@@ -1661,7 +1664,12 @@ export class CityRenderer {
       const offsetCount = seenAtNode.get(stop.nodeId) || 0;
       seenAtNode.set(stop.nodeId, offsetCount + 1);
 
-      const pt = this.project(node.x, node.y, 28 + offsetCount * 10);
+      let markerZ = 26 + offsetCount * 10;
+      if (stop.type === 'pickup' && CITY.shopsMap.has(stop.nodeId)) {
+        const shop = CITY.shopsMap.get(stop.nodeId);
+        markerZ = shop.y > 500 ? 28 : 12;
+      }
+      const pt = this.project(node.x, node.y, markerZ);
       const mx = pt.x + offsetCount * (isTiny ? 15 : 21);
       const my = pt.y;
       const rad = isTiny ? 8.5 : 11.5;
@@ -1691,8 +1699,13 @@ export class CityRenderer {
           const node = CITY.nodesMap.get(nodeId);
           if (!node) return;
           const activeOverlap = seenAtNode.get(nodeId) || 0;
-          const pt = this.project(node.x, node.y, 34 + bounce);
-          const px = pt.x + (activeOverlap > 0 ? activeOverlap * (isTiny ? 16 : 24) + 6 : 0);
+          let pillZ = 32 + bounce;
+          if (CITY.shopsMap.has(nodeId)) {
+            const shop = CITY.shopsMap.get(nodeId);
+            pillZ = (shop.y > 500 ? 28 : 12) + bounce;
+          }
+          const pt = this.project(node.x, node.y, pillZ);
+          const px = pt.x + (activeOverlap > 0 ? activeOverlap * (isTiny ? 18 : 25) + 8 : 0);
           const py = pt.y;
           const pw = isTiny ? 28 : 38;
           const ph = isTiny ? 16 : 21;
