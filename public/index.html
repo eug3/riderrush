@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>小哥快跑 · Rider Rush — 城市外卖路线决策小游戏</title>
+  <meta name="description" content="卡通俯视角外卖骑手路线决策小游戏：点击待接单预览路线、拼顺路单、切换自动规划策略，冲刺午高峰高分！" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23ffb703' stroke='%231f2937' stroke-width='4'/%3E%3Cpath d='M16 35c0-11 7-19 16-19s16 8 16 19H16z' fill='%23ff6b35' stroke='%231f2937' stroke-width='3.5'/%3E%3Crect x='22' y='35' width='24' height='8' rx='4' fill='%23ffffff' stroke='%231f2937' stroke-width='3'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top HUD -->
+    <header class="hud-bar" role="banner">
+      <div class="brand-cluster">
+        <div class="brand-emblem" aria-hidden="true">🛵</div>
+        <div class="brand-text">
+          <h1>小哥快跑 <span class="brand-en">Rider Rush</span></h1>
+        </div>
+      </div>
+
+      <div class="clock-cluster" aria-live="polite">
+        <div class="clock-top">
+          <span id="hud-clock" class="clock-time">11:00</span>
+          <span id="hud-phase" class="phase-tag phase-warmup">热身开张</span>
+        </div>
+        <div class="clock-track" aria-hidden="true">
+          <div id="hud-clock-bar" class="clock-fill"></div>
+        </div>
+      </div>
+
+      <div class="stats-cluster">
+        <div class="stat-chip stat-money">
+          <span class="stat-label">本局收入</span>
+          <strong id="hud-money" class="stat-value">¥0.0</strong>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-label">送达</span>
+          <strong id="hud-delivered" class="stat-value">0单</strong>
+        </div>
+        <div class="stat-chip">
+          <span class="stat-label">准时率</span>
+          <strong id="hud-ontime" class="stat-value">100%</strong>
+        </div>
+        <div class="stat-chip stat-combo" id="hud-combo-chip">
+          <span class="stat-label">连击</span>
+          <strong id="hud-combo" class="stat-value">×1.0</strong>
+        </div>
+      </div>
+
+      <div class="controls-cluster">
+        <div class="strategy-switch" role="radiogroup" aria-label="自动路线规划策略">
+          <button type="button" class="strategy-btn is-active" data-strategy="greedy" aria-checked="true" title="快捷键 1：每次去当前最近的合法取/送点">
+            <span class="hotkey-hint">1</span>最近贪心
+          </button>
+          <button type="button" class="strategy-btn" data-strategy="optimal" aria-checked="false" title="快捷键 2：计算手头全部订单的总耗时最短顺序">
+            <span class="hotkey-hint">2</span>全局最短
+          </button>
+          <button type="button" class="strategy-btn" data-strategy="urgent" aria-checked="false" title="快捷键 3：优先保住快超时的订单">
+            <span class="hotkey-hint">3</span>急单优先
+          </button>
+        </div>
+
+        <button type="button" id="btn-mute" class="icon-btn" title="音效开关" aria-label="切换音效">🔊</button>
+        <button type="button" id="btn-pause" class="icon-btn" title="暂停/继续 (P)" aria-label="暂停或继续">⏸</button>
+        <button type="button" id="btn-restart" class="icon-btn" title="重新开始本局" aria-label="重新开始">↻</button>
+      </div>
+    </header>
+
+    <!-- Main Stage -->
+    <main class="game-layout">
+      <!-- City Map Canvas -->
+      <section class="map-stage" aria-label="城市配送地图">
+        <canvas id="city-canvas" aria-label="卡通俯视角小城地图"></canvas>
+
+        <!-- Weather Easter Egg Banner -->
+        <div id="weather-banner" class="weather-banner is-hidden" role="status" aria-live="polite">
+          <span class="weather-icon">🌧️</span>
+          <span id="weather-text">突发阵雨！配送费 ×1.5 · 路滑车速略降</span>
+          <span id="weather-timer" class="weather-timer">28s</span>
+        </div>
+
+        <!-- Rider Status Pill -->
+        <div id="rider-pill" class="rider-pill">
+          <span class="rider-dot"></span>
+          <span id="rider-status-text">驿站待命中 · 点右侧订单查看顺路预览</span>
+        </div>
+
+        <!-- Map Route Legend -->
+        <div class="map-legend" aria-hidden="true">
+          <span class="legend-item"><i class="legend-line solid"></i>当前路线</span>
+          <span class="legend-item"><i class="legend-line dashed"></i>预览路线</span>
+          <span class="legend-item"><i class="legend-road alley"></i>小区慢行</span>
+        </div>
+
+        <!-- Turbo Boost Active Skill Button -->
+        <button type="button" id="btn-turbo" class="turbo-btn" title="电驴氮气冲刺 (快捷键 E / B)：5秒内提速 +65%">
+          <span class="turbo-icon">⚡</span>
+          <span class="turbo-meta">
+            <strong id="turbo-label">电驴冲刺</strong>
+            <small id="turbo-sub">快捷键 E · +65%车速</small>
+          </span>
+          <span class="turbo-bar-wrap"><span id="turbo-bar" class="turbo-bar"></span></span>
+        </button>
+
+        <!-- Pause Overlay inside map -->
+        <div id="pause-overlay" class="map-overlay is-hidden" role="dialog" aria-modal="true" aria-label="游戏已暂停">
+          <div class="pause-card">
+            <h2>已暂停休息</h2>
+            <p>电瓶车停在路边喘口气，随时继续冲午高峰！</p>
+            <div class="overlay-actions">
+              <button type="button" id="btn-resume" class="primary-btn">继续跑单</button>
+              <button type="button" id="btn-pause-restart" class="secondary-btn">重开本局</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Dispatch Panel -->
+      <aside class="dispatch-panel" aria-label="骑手调度面板">
+        <!-- Active Bag Slots (0/3) -->
+        <section class="panel-section bag-section">
+          <div class="section-head">
+            <h2>📦 外卖箱</h2>
+            <span id="bag-count" class="count-badge">0 / 3</span>
+          </div>
+          <div id="bag-slots" class="bag-slots"></div>
+        </section>
+
+        <!-- Available Offers Pool -->
+        <section class="panel-section offers-section">
+          <div class="section-head">
+            <h2>🔔 抢单大厅</h2>
+            <span id="offers-hint" class="subtle-hint">点击预览路线 · 空格接单</span>
+          </div>
+          <div id="offer-list" class="offer-list"></div>
+        </section>
+      </aside>
+    </main>
+
+    <!-- Start Welcome Overlay -->
+    <div id="start-overlay" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="start-title">
+      <div class="modal-card start-card">
+        <div class="start-hero">
+          <div class="hero-badge">午高峰 11:00 – 14:00 · 单局 3 分钟</div>
+          <h2 id="start-title">🛵 小哥快跑 · Rider Rush</h2>
+          <p class="hero-subtitle">不用手搓方向盘！看准顺路单、灵活切换路线策略，把整座小城的外卖串成一条黄金路线。</p>
+        </div>
+
+        <div class="rules-grid">
+          <div class="rule-item">
+            <span class="rule-num">1</span>
+            <div>
+              <strong>点单看路线</strong>
+              <p>点击右侧待接单或地图气泡，虚线立刻预览接单后的总路线与顺路度。</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <span class="rule-num">2</span>
+            <div>
+              <strong>最多背 3 单</strong>
+              <p>大路飞驰、小区石板路慢行，同小区或沿途顺手拼单最赚！</p>
+            </div>
+          </div>
+          <div class="rule-item">
+            <span class="rule-num">3</span>
+            <div>
+              <strong>自动规划可切换</strong>
+              <p>默认「最近贪心」，随时一键切换「全局最短」或「急单优先」。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="easter-egg-strip">
+          <span>⚡ <strong>电驴冲刺</strong>（E键提速救场）</span>
+          <span>🌧️ <strong>突发阵雨</strong>（配送费 ×1.5）</span>
+          <span>🌟 <strong>豪客大单</strong>（高薪急单）</span>
+        </div>
+
+        <div class="start-actions">
+          <button type="button" id="btn-start" class="primary-btn start-cta">开始午高峰跑单！</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- End-of-Round Summary Overlay -->
+    <div id="summary-overlay" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="summary-title">
+      <div class="modal-card summary-card">
+        <div class="summary-top">
+          <div id="summary-rank" class="rank-stamp">S</div>
+          <div>
+            <div class="hero-badge">14:00 午高峰收工战报</div>
+            <h2 id="summary-title">外卖活地图！</h2>
+            <p id="summary-subtitle" class="hero-subtitle">这一趟顺路拼单节奏拉满，街坊邻居全给五星好评！</p>
+          </div>
+        </div>
+
+        <div class="summary-grid">
+          <div class="summary-stat highlight">
+            <span>本局总收入</span>
+            <strong id="sum-money">¥0.0</strong>
+          </div>
+          <div class="summary-stat">
+            <span>送达单数</span>
+            <strong id="sum-delivered">0 单</strong>
+          </div>
+          <div class="summary-stat">
+            <span>准时率</span>
+            <strong id="sum-ontime">100%</strong>
+          </div>
+          <div class="summary-stat">
+            <span>最高准时连击</span>
+            <strong id="sum-combo">0 连击</strong>
+          </div>
+          <div class="summary-stat">
+            <span>早到小费收入</span>
+            <strong id="sum-tips">¥0.0</strong>
+          </div>
+          <div class="summary-stat">
+            <span>豪客 / 雨天加餐</span>
+            <strong id="sum-special">0 单</strong>
+          </div>
+        </div>
+
+        <div class="summary-footer">
+          <div id="sum-best" class="best-record"></div>
+          <button type="button" id="btn-play-again" class="primary-btn start-cta">再来一局午高峰！</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+{
+  "name": "riderrush",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "小哥快跑 (Rider Rush) - 卡通俯视角外卖骑手路线决策小游戏",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  }
+}
