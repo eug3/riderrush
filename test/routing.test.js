@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 
 import {
   CITY,
+  PX_PER_KM,
   createCity,
   regenerateCity,
   getShortestPathBetweenNodes,
@@ -110,8 +111,11 @@ test('Procedural cities enforce 3 walled + 3 open split, single-gate vs 4-way to
     }
 
     // Walled single-gate invariant: removing the sole entrance edge disconnects all 3 buildings
+    assert.ok(PX_PER_KM > 0, 'PX_PER_KM must be positive');
     for (const c of walled) {
       assert.equal(c.gateNodeIds.length, 1, `Walled compound ${c.name} must have 1 gate`);
+      assert.equal(c.openPassages.length, 0, `Walled compound ${c.name} must have 0 openPassages`);
+      assert.equal(c.openAlleyEdges.length, 0, `Walled compound ${c.name} must have 0 openAlleyEdges`);
       const gateId = c.gateNodeIds[0];
       for (const b of c.buildings) {
         assert.equal(
@@ -125,6 +129,8 @@ test('Procedural cities enforce 3 walled + 3 open split, single-gate vs 4-way to
     // Open 4-way invariant: removing any single entrance edge still keeps all 3 buildings reachable
     for (const c of open) {
       assert.equal(c.gateNodeIds.length, 4, `Open compound ${c.name} must have 4 open passages`);
+      assert.equal(c.openPassages.length, 4, `Open compound ${c.name} must expose 4 openPassages`);
+      assert.ok(c.openAlleyEdges.length >= 4, `Open compound ${c.name} must expose openAlleyEdges`);
       for (const gateId of c.gateNodeIds) {
         const neighbor = city.adjacency.get(gateId).find((e) => e.roadType === 'alley');
         assert.ok(neighbor, `Open compound ${c.name} gate ${gateId} missing alley edge`);

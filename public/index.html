@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=7" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -41,11 +41,15 @@
           <span class="stat-label"><span class="hide-mobile">本局</span>收入</span>
           <strong id="hud-money" class="stat-value">¥0.0</strong>
         </div>
+        <div class="stat-chip stat-efficiency" title="当前平均每公里收入（总收入 ÷ 已跑里程）">
+          <span class="stat-label">每公里</span>
+          <strong id="hud-per-km" class="stat-value">¥0.0</strong>
+        </div>
         <div class="stat-chip">
           <span class="stat-label">送达</span>
           <strong id="hud-delivered" class="stat-value">0单</strong>
         </div>
-        <div class="stat-chip">
+        <div class="stat-chip stat-ontime">
           <span class="stat-label">准时率</span>
           <strong id="hud-ontime" class="stat-value">100%</strong>
         </div>
@@ -57,15 +61,16 @@
 
       <div class="controls-cluster">
         <div class="strategy-switch" role="radiogroup" aria-label="自动路线规划策略">
-          <button type="button" class="strategy-btn is-active" data-strategy="greedy" aria-checked="true" title="快捷键 1：每次去当前最近的合法取/送点">
+          <button type="button" class="strategy-btn is-active" data-strategy="greedy" aria-checked="true" title="快捷键 1：每次去当前最近的合法取/送点，支持顺路拿货">
             <span class="hotkey-hint">1</span>最近贪心
           </button>
-          <button type="button" class="strategy-btn" data-strategy="optimal" aria-checked="false" title="快捷键 2：计算手头全部订单的总耗时最短顺序">
+          <button type="button" class="strategy-btn" data-strategy="optimal" aria-checked="false" title="快捷键 2：枚举先取后送全部顺序，算出总耗时最短路线">
             <span class="hotkey-hint">2</span>全局最短
           </button>
-          <button type="button" class="strategy-btn" data-strategy="urgent" aria-checked="false" title="快捷键 3：优先保住快超时的订单">
+          <button type="button" class="strategy-btn" data-strategy="urgent" aria-checked="false" title="快捷键 3：优先保住快超时订单，再选耗时最短路线">
             <span class="hotkey-hint">3</span>急单优先
           </button>
+          <button type="button" id="btn-strategy-info" class="strategy-help-btn" title="查看三种自动路线算法说明" aria-label="查看三种自动路线算法说明" aria-expanded="false">?</button>
         </div>
 
         <button type="button" id="btn-leaderboard" class="rank-nav-btn" title="查看全服前 30 排行榜" aria-label="查看排行榜">
@@ -81,7 +86,7 @@
     <main class="game-layout">
       <!-- City Map Canvas -->
       <section class="map-stage" aria-label="城市配送地图">
-        <canvas id="city-canvas" aria-label="卡通俯视角小城地图"></canvas>
+        <canvas id="city-canvas" aria-label="2.5D 卡通斜视角小城地图"></canvas>
 
         <!-- Weather Easter Egg Banner -->
         <div id="weather-banner" class="weather-banner is-hidden" role="status" aria-live="polite">
@@ -94,6 +99,28 @@
         <div id="rider-pill" class="rider-pill">
           <span class="rider-dot"></span>
           <span id="rider-status-text">驿站待命中 · 点选订单查看顺路预览</span>
+        </div>
+
+        <!-- In-Map Strategy Explanation Card -->
+        <div id="strategy-info-card" class="strategy-info-card is-hidden" role="region" aria-label="三种自动规划算法说明">
+          <div class="strategy-info-head">
+            <strong>🧭 自动规划随时可换 · 3 种算法说明</strong>
+            <button type="button" id="btn-close-strategy-info" class="strategy-info-close" aria-label="关闭算法说明">✕</button>
+          </div>
+          <div class="strategy-info-list">
+            <button type="button" class="strategy-info-item is-active" data-pick-strategy="greedy">
+              <div class="s-item-title"><span class="s-badge">1</span><strong>最近贪心</strong><small>默认</small></div>
+              <p>每步选离小哥当下耗时最近的合法取/送点；支持顺路取餐，手感直觉，偶有回头路。</p>
+            </button>
+            <button type="button" class="strategy-info-item" data-pick-strategy="optimal">
+              <div class="s-item-title"><span class="s-badge">2</span><strong>全局最短</strong></div>
+              <p>精确搜索手头全部订单的「先取后送」顺序，算出总耗时最短路线；拼 2–3 单最省路。</p>
+            </button>
+            <button type="button" class="strategy-info-item" data-pick-strategy="urgent">
+              <div class="s-item-title"><span class="s-badge">3</span><strong>急单优先</strong></div>
+              <p>优先让全部订单累计超时最少（尽量全准时），再选最短路；快超时保连击救场神器。</p>
+            </button>
+          </div>
         </div>
 
         <!-- Map Route Legend -->
@@ -191,6 +218,15 @@
           </div>
         </div>
 
+        <div class="strategy-guide-box">
+          <div class="strategy-guide-title">🧭 自动路线规划随时可换（3 种算法）</div>
+          <div class="strategy-guide-grid">
+            <div><strong>1 最近贪心</strong><span>每次选当下耗时最近的合法取/送点，支持顺路拿货，默认开启。</span></div>
+            <div><strong>2 全局最短</strong><span>精确穷举手头订单顺序，算出总耗时最短路线，拼单最省路。</span></div>
+            <div><strong>3 急单优先</strong><span>优先保住累计超时最少（尽量全准时），再选最短路，救场保连击。</span></div>
+          </div>
+        </div>
+
         <div class="easter-egg-strip">
           <span>⚡ <strong>电驴冲刺</strong>（E键提速救场）</span>
           <span>🌧️ <strong>突发阵雨</strong>（配送费 ×1.5）</span>
@@ -242,6 +278,14 @@
           <div class="summary-stat highlight">
             <span>本局总收入</span>
             <strong id="sum-money">¥0.0</strong>
+          </div>
+          <div class="summary-stat highlight">
+            <span>平均每公里</span>
+            <strong id="sum-per-km">¥0.0/km</strong>
+          </div>
+          <div class="summary-stat">
+            <span>累计跑单里程</span>
+            <strong id="sum-distance">0.00 km</strong>
           </div>
           <div class="summary-stat">
             <span>送达单数</span>
@@ -304,6 +348,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/main.js?v=7"></script>
+  <script type="module" src="/js/main.js?v=8"></script>
 </body>
 </html>

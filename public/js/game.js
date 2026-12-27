@@ -4,7 +4,7 @@
  * so live countdown updates never drop user click events!
  */
 
-import { CITY, ROAD_SPEED_MULT, BASE_RIDER_SPEED, regenerateCity } from './city.js';
+import { CITY, ROAD_SPEED_MULT, BASE_RIDER_SPEED, PX_PER_KM, regenerateCity } from './city.js';
 import { planRoute, evaluateOfferPreview } from './routing.js';
 import { SoundEffects } from './audio.js';
 import { CityRenderer } from './renderer.js';
@@ -23,6 +23,24 @@ const STRATEGY_NAMES = {
   greedy: '最近贪心',
   optimal: '全局最短',
   urgent: '急单优先'
+};
+
+const STRATEGY_INFO = {
+  greedy: {
+    name: '最近贪心',
+    shortTip: '去当下最近点，顺路拿货',
+    desc: '每步选离小哥当下耗时最近的合法取/送点；支持顺路取餐，手感直觉，偶有回头路。'
+  },
+  optimal: {
+    name: '全局最短',
+    shortTip: '枚举顺序，总耗时最短',
+    desc: '精确搜索手头全部订单的「先取后送」顺序，算出总耗时最短路线；拼 2–3 单最省路。'
+  },
+  urgent: {
+    name: '急单优先',
+    shortTip: '先保不超时，再取最短',
+    desc: '优先让全部订单累计超时最少（尽量全准时），再选最短路；快超时保连击救场神器。'
+  }
 };
 
 export class RiderRushGame {
@@ -78,6 +96,7 @@ export class RiderRushGame {
       specialCount: 0,
       combo: 0,
       maxCombo: 0,
+      distancePx: 0,
 
       offers: [],
       activeOrders: [],
@@ -124,6 +143,7 @@ export class RiderRushGame {
     this.lastBagSignature = '';
     this.dom.claimNameBox.classList.add('is-hidden');
     this.dom.leaderboardOverlay.classList.add('is-hidden');
+    this.closeStrategyInfo();
     this.updateOverlayVisibility();
     this.syncStrategyButtons();
     this.renderAllDOM(true);
@@ -215,8 +235,28 @@ export class RiderRushGame {
       });
     });
 
+    if (this.dom.btnStrategyInfo) {
+      this.dom.btnStrategyInfo.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.toggleStrategyInfo();
+      });
+    }
+    if (this.dom.btnCloseStrategyInfo) {
+      this.dom.btnCloseStrategyInfo.addEventListener('click', () => this.closeStrategyInfo());
+    }
+    if (this.dom.strategyInfoItems) {
+      this.dom.strategyInfoItems.forEach((item) => {
+        item.addEventListener('click', () => {
+          const strat = item.dataset.pickStrategy;
+          this.setStrategy(strat);
+          this.closeStrategyInfo();
+        });
+      });
+    }
+
     this.dom.canvas.addEventListener('click', (e) => {
       if (this.state.mode !== 'playing') return;
+      this.closeStrategyInfo();
       const hitOfferId = this.renderer.hitTestMap(e.clientX, e.clientY);
       if (hitOfferId) {
         this.selectOffer(hitOfferId);
@@ -224,9 +264,15 @@ export class RiderRushGame {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !this.dom.leaderboardOverlay.classList.contains('is-hidden')) {
-        this.closeLeaderboard();
-        return;
+      if (e.key === 'Escape') {
+        if (!this.dom.leaderboardOverlay.classList.contains('is-hidden')) {
+          this.closeLeaderboard();
+          return;
+        }
+        if (this.dom.strategyInfoCard && !this.dom.strategyInfoCard.classList.contains('is-hidden')) {
+          this.closeStrategyInfo();
+          return;
+        }
       }
       if (!this.dom.leaderboardOverlay.classList.contains('is-hidden')) return;
       if (this.state.mode !== 'playing') return;
@@ -256,6 +302,34 @@ export class RiderRushGame {
     });
   }
 
+  getDistanceKm() {
+    return (this.state.distancePx || 0) / PX_PER_KM;
+  }
+
+  getIncomePerKm() {
+    const km = this.getDistanceKm();
+    if (km < 0.02 || this.state.money <= 0) return 0;
+    return this.state.money / km;
+  }
+
+  toggleStrategyInfo() {
+    if (!this.dom.strategyInfoCard) return;
+    const isHidden = this.dom.strategyInfoCard.classList.contains('is-hidden');
+    this.dom.strategyInfoCard.classList.toggle('is-hidden', !isHidden);
+    if (this.dom.btnStrategyInfo) {
+      this.dom.btnStrategyInfo.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
+    }
+    this.syncStrategyButtons();
+  }
+
+  closeStrategyInfo() {
+    if (!this.dom.strategyInfoCard) return;
+    this.dom.strategyInfoCard.classList.add('is-hidden');
+    if (this.dom.btnStrategyInfo) {
+      this.dom.btnStrategyInfo.setAttribute('aria-expanded', 'false');
+    }
+  }
+
   getSpeedMultiplier() {
     let mult = 1.0;
     if (this.state.rainActive) mult *= RAIN_SPEED_MULT;
@@ -280,7 +354,13 @@ export class RiderRushGame {
     this.audio.playSelect();
     this.syncStrategyButtons();
     this.recomputePlans();
-    this.addToast(this.state.rider.x, this.state.rider.y - 30, `切换：${STRATEGY_NAMES[strategy]}`, '#38bdf8');
+    const info = STRATEGY_INFO[strategy];
+    this.addToast(
+      this.state.rider.x,
+      this.state.rider.y - 30,
+      `切换：${info.name} · ${info.shortTip}`,
+      '#38bdf8'
+    );
     this.renderAllDOM(true);
   }
 
@@ -290,6 +370,11 @@ export class RiderRushGame {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-checked', active ? 'true' : 'false');
     });
+    if (this.dom.strategyInfoItems) {
+      this.dom.strategyInfoItems.forEach((item) => {
+        item.classList.toggle('is-active', item.dataset.pickStrategy === this.state.strategy);
+      });
+    }
   }
 
   togglePause(forceVal = null) {
@@ -644,6 +729,7 @@ export class RiderRushGame {
     }
 
     if (dist <= step) {
+      this.state.distancePx += dist;
       r.x = target.x;
       r.y = target.y;
       if (target.nodeId) {
@@ -655,6 +741,7 @@ export class RiderRushGame {
       this.travelWaypoints.shift();
       return target.nodeId || null;
     } else {
+      this.state.distancePx += step;
       const prevNode = r.currentNodeId;
       r.x += (dx / dist) * step;
       r.y += (dy / dist) * step;
@@ -771,7 +858,15 @@ export class RiderRushGame {
     this.dom.summaryRank.textContent = rank;
     this.dom.summaryTitle.textContent = title;
     this.dom.summarySubtitle.textContent = subtitle;
+    const km = this.getDistanceKm();
+    const perKm = this.getIncomePerKm();
     this.dom.sumMoney.textContent = `¥${this.state.money.toFixed(1)}`;
+    if (this.dom.sumPerKm) {
+      this.dom.sumPerKm.textContent = `¥${perKm.toFixed(1)}/km`;
+    }
+    if (this.dom.sumDistance) {
+      this.dom.sumDistance.textContent = `${km.toFixed(2)} km`;
+    }
     this.dom.sumDelivered.textContent = `${this.state.delivered} 单`;
     this.dom.sumOntime.textContent = `${onTimeRate}%`;
     this.dom.sumCombo.textContent = `${this.state.maxCombo} 连击`;
@@ -1030,6 +1125,15 @@ export class RiderRushGame {
     this.dom.hudPhase.className = `phase-tag ${phase.cls}`;
 
     this.dom.hudMoney.textContent = `¥${this.state.money.toFixed(1)}`;
+    if (this.dom.hudPerKm) {
+      const km = this.getDistanceKm();
+      const perKm = this.getIncomePerKm();
+      this.dom.hudPerKm.textContent = `¥${perKm.toFixed(1)}`;
+      this.dom.hudPerKm.parentElement?.setAttribute(
+        'title',
+        `已跑 ${km.toFixed(2)} km · 平均 ¥${perKm.toFixed(1)}/km`
+      );
+    }
     this.dom.hudDelivered.textContent = `${this.state.delivered}单`;
     const onTimeRate =
       this.state.delivered === 0

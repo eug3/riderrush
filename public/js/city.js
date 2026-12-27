@@ -12,6 +12,7 @@ export const WORLD_HEIGHT = 800;
 
 // Tuned so cross-city trip (~1100 units) takes ~10-12s, nearby hop takes ~3-5s
 export const BASE_RIDER_SPEED = 112;
+export const PX_PER_KM = 1000;
 
 export const ROAD_SPEED_MULT = {
   main: 1.0,
@@ -481,6 +482,8 @@ export function createCity(seed) {
           gardenCenter: null,
           hasPond: false,
           badgePos,
+          openPassages: [],
+          openAlleyEdges: [],
           buildings: cBuildings
         });
       } else {
@@ -510,10 +513,14 @@ export function createCity(seed) {
         const bQuads = quads.slice(0, 3);
         const gardenCorner = quads[3];
         const gSpec = quadSpecs[gardenCorner];
-        const gardenCenter = { x: gSpec.bx, y: gSpec.by };
+        const isTopGarden = gardenCorner === 'nw' || gardenCorner === 'ne';
+        const gardenCenter = {
+          x: gSpec.bx,
+          y: isTopGarden ? gSpec.by + 8 : gSpec.by - 8
+        };
         const badgePos = {
           x: Math.round(Math.max(rect.x + 6, Math.min(rect.x + rect.w - 76, gSpec.bx - 35))),
-          y: gardenCorner === 'nw' || gardenCorner === 'ne' ? gSpec.by + 16 : gSpec.by - 34
+          y: isTopGarden ? rect.y + 4 : rect.y + rect.h - 23
         };
 
         const armNode = { top: null, bottom: null, left: null, right: null };
@@ -540,18 +547,28 @@ export function createCity(seed) {
           return bObj;
         });
 
+        const openAlleyEdges = [];
         const connectArm = (gateId, viaNodeId) => {
           if (viaNodeId) {
             edges.push([gateId, viaNodeId, 'alley']);
             edges.push([viaNodeId, midNodeId, 'alley']);
+            openAlleyEdges.push([gateId, viaNodeId], [viaNodeId, midNodeId]);
           } else {
             edges.push([gateId, midNodeId, 'alley']);
+            openAlleyEdges.push([gateId, midNodeId]);
           }
         };
         connectArm(topGate, armNode.top);
         connectArm(bottomGate, armNode.bottom);
         connectArm(leftGate, armNode.left);
         connectArm(rightGate, armNode.right);
+
+        const openPassages = [
+          { side: 'top', road: nodesMap.get(topGate), edge: { x: cx, y: rect.y }, mid: { x: cx, y: cy } },
+          { side: 'bottom', road: nodesMap.get(bottomGate), edge: { x: cx, y: rect.y + rect.h }, mid: { x: cx, y: cy } },
+          { side: 'left', road: nodesMap.get(leftGate), edge: { x: rect.x, y: cy }, mid: { x: cx, y: cy } },
+          { side: 'right', road: nodesMap.get(rightGate), edge: { x: rect.x + rect.w, y: cy }, mid: { x: cx, y: cy } }
+        ];
 
         compounds.push({
           id: compoundId,
@@ -573,6 +590,8 @@ export function createCity(seed) {
           gardenCenter,
           hasPond: false,
           badgePos,
+          openPassages,
+          openAlleyEdges,
           buildings: cBuildings
         });
       }
