@@ -168,11 +168,10 @@ export class CityRenderer {
 
     this.drawGroundAndGrass(ctx);
     this.drawCompoundsGround(ctx);
-    this.drawCentralPark(ctx);
     this.drawRoads(ctx);
     this.drawRoutes(ctx, state);
     this.drawTrees(ctx);
-    this.drawHubPavilion(ctx);
+    this.drawHubMarker(ctx);
     this.drawBuildings(ctx, state);
     this.drawShops(ctx, state);
     this.drawDustPuffs(ctx);
@@ -186,10 +185,11 @@ export class CityRenderer {
   }
 
   drawGroundAndGrass(ctx) {
+    const stops = CITY.theme?.grassStops || ['#a8d879', '#9cd06e', '#91c665'];
     const grad = ctx.createLinearGradient(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
-    grad.addColorStop(0, '#a8d879');
-    grad.addColorStop(0.5, '#9cd06e');
-    grad.addColorStop(1, '#91c665');
+    grad.addColorStop(0, stops[0]);
+    grad.addColorStop(0.5, stops[1]);
+    grad.addColorStop(1, stops[2]);
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
@@ -200,99 +200,245 @@ export class CityRenderer {
     }
   }
 
-  drawCompoundsGround(ctx) {
-    for (const c of CITY.compounds) {
-      const { x, y, w, h } = c.rect;
-      // Soft shadow
-      ctx.fillStyle = 'rgba(31, 41, 55, 0.1)';
-      roundRectPath(ctx, x + 4, y + 5, w, h, 20);
-      ctx.fill();
+  traceWallWithGateGap(ctx, rect, gateSide, gateX, gateY, gapHalf = 19) {
+    const { x, y, w, h } = rect;
+    const xR = x + w;
+    const yB = y + h;
 
-      // Courtyard ground
-      ctx.fillStyle = c.groundColor;
-      roundRectPath(ctx, x, y, w, h, 20);
-      ctx.fill();
-
-      // Hedge/fence border
-      ctx.strokeStyle = '#9bb583';
-      ctx.lineWidth = 4;
-      roundRectPath(ctx, x + 1, y + 1, w - 2, h - 2, 19);
-      ctx.stroke();
-
-      // Compound name badge inside courtyard corner
-      ctx.save();
-      const labelY = c.gateSide === 'top' ? y + h - 18 : y + 18;
-      const badgeW = 68;
-      ctx.fillStyle = 'rgba(255, 253, 247, 0.9)';
-      roundRectPath(ctx, c.rect.x + 12, labelY - 10, badgeW, 20, 10);
-      ctx.fill();
-      ctx.strokeStyle = c.roofColor;
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-      ctx.fillStyle = '#334155';
-      ctx.font = '700 11.5px "Noto Sans SC", sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(c.name, c.rect.x + 12 + badgeW / 2, labelY + 0.5);
-      ctx.restore();
+    ctx.beginPath();
+    if (gateSide === 'top') {
+      const g1 = Math.max(x + 12, gateX - gapHalf);
+      const g2 = Math.min(xR - 12, gateX + gapHalf);
+      ctx.moveTo(g2, y);
+      ctx.lineTo(xR, y);
+      ctx.lineTo(xR, yB);
+      ctx.lineTo(x, yB);
+      ctx.lineTo(x, y);
+      ctx.lineTo(g1, y);
+    } else if (gateSide === 'right') {
+      const g1 = Math.max(y + 12, gateY - gapHalf);
+      const g2 = Math.min(yB - 12, gateY + gapHalf);
+      ctx.moveTo(xR, g2);
+      ctx.lineTo(xR, yB);
+      ctx.lineTo(x, yB);
+      ctx.lineTo(x, y);
+      ctx.lineTo(xR, y);
+      ctx.lineTo(xR, g1);
+    } else if (gateSide === 'left') {
+      const g1 = Math.max(y + 12, gateY - gapHalf);
+      const g2 = Math.min(yB - 12, gateY + gapHalf);
+      ctx.moveTo(x, g1);
+      ctx.lineTo(x, y);
+      ctx.lineTo(xR, y);
+      ctx.lineTo(xR, yB);
+      ctx.lineTo(x, yB);
+      ctx.lineTo(x, g2);
+    } else {
+      // bottom
+      const g1 = Math.max(x + 12, gateX - gapHalf);
+      const g2 = Math.min(xR - 12, gateX + gapHalf);
+      ctx.moveTo(g1, yB);
+      ctx.lineTo(x, yB);
+      ctx.lineTo(x, y);
+      ctx.lineTo(xR, y);
+      ctx.lineTo(xR, yB);
+      ctx.lineTo(g2, yB);
     }
   }
 
-  drawCentralPark(ctx) {
-    const { rect, pond } = CITY.park;
-    ctx.fillStyle = 'rgba(31, 41, 55, 0.08)';
-    roundRectPath(ctx, rect.x + 3, rect.y + 4, rect.w, rect.h, 22);
-    ctx.fill();
+  drawCompoundsGround(ctx) {
+    for (const c of CITY.compounds) {
+      const { x, y, w, h } = c.rect;
 
-    ctx.fillStyle = '#bce68c';
-    roundRectPath(ctx, rect.x, rect.y, rect.w, rect.h, 22);
-    ctx.fill();
-    ctx.strokeStyle = '#8cc266';
-    ctx.lineWidth = 3;
-    ctx.stroke();
+      if (c.walled) {
+        // Walled compound: courtyard + stone brick wall + single gate + barrier & guard booth
+        ctx.fillStyle = 'rgba(31, 41, 55, 0.14)';
+        roundRectPath(ctx, x + 4, y + 5, w, h, 8);
+        ctx.fill();
 
-    // Winding sandy park footpath
-    ctx.strokeStyle = '#efe0b9';
-    ctx.lineWidth = 16;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(rect.x + 28, rect.y + rect.h - 22);
-    ctx.quadraticCurveTo(pond.x, rect.y + rect.h - 58, rect.x + rect.w - 28, rect.y + rect.h - 22);
-    ctx.stroke();
+        ctx.fillStyle = c.groundColor;
+        roundRectPath(ctx, x, y, w, h, 6);
+        ctx.fill();
 
-    ctx.beginPath();
-    ctx.ellipse(pond.x, pond.y, pond.rx + 18, pond.ry + 16, 0, 0, Math.PI * 2);
-    ctx.lineWidth = 12;
-    ctx.stroke();
+        const gapHalf = 19;
+        // 3-pass stone brick wall leaving a crisp opening ONLY at the single gate
+        ctx.save();
+        ctx.lineCap = 'square';
+        ctx.lineJoin = 'miter';
+        this.traceWallWithGateGap(ctx, c.rect, c.gateSide, c.gateX, c.gateY, gapHalf);
+        ctx.strokeStyle = '#4a3f35';
+        ctx.lineWidth = 8.5;
+        ctx.stroke();
 
-    // Sparkling cartoon pond
-    const pGrad = ctx.createRadialGradient(pond.x - 16, pond.y - 10, 6, pond.x, pond.y, pond.rx + 10);
-    pGrad.addColorStop(0, '#7dd3fc');
-    pGrad.addColorStop(1, '#38bdf8');
-    ctx.fillStyle = pGrad;
-    ctx.beginPath();
-    ctx.ellipse(pond.x, pond.y, pond.rx, pond.ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = '#bae6fd';
-    ctx.lineWidth = 4;
-    ctx.stroke();
+        ctx.strokeStyle = '#cfa477';
+        ctx.lineWidth = 5;
+        ctx.stroke();
 
-    // Animated water shimmer arcs
-    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    ctx.lineWidth = 2.4;
-    const wave = Math.sin(this.time * 2.2) * 5;
-    ctx.beginPath();
-    ctx.arc(pond.x - 14 + wave, pond.y - 6, 12, 0.2, 1.3);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(pond.x + 18 - wave, pond.y + 8, 10, 0.4, 1.7);
-    ctx.stroke();
+        ctx.setLineDash([7, 7]);
+        ctx.strokeStyle = '#f3e1c8';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.restore();
 
-    // Tiny park label
-    ctx.fillStyle = '#2d6a4f';
-    ctx.font = '700 12px "Noto Sans SC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('中央公园', pond.x, rect.y + 24);
+        // Corner stone pillars
+        const corners = [
+          [x, y],
+          [x + w, y],
+          [x + w, y + h],
+          [x, y + h]
+        ];
+        for (const [px, py] of corners) {
+          ctx.fillStyle = '#a47e5c';
+          ctx.strokeStyle = '#4a3f35';
+          ctx.lineWidth = 1.8;
+          ctx.fillRect(px - 4.5, py - 4.5, 9, 9);
+          ctx.strokeRect(px - 4.5, py - 4.5, 9, 9);
+        }
+
+        // Gate entrance pillars, red-white striped barrier arm & tiny guard booth
+        const isHorizGate = c.gateSide === 'top' || c.gateSide === 'bottom';
+        const p1 = isHorizGate ? [c.gateX - gapHalf, c.gateY] : [c.gateX, c.gateY - gapHalf];
+        const p2 = isHorizGate ? [c.gateX + gapHalf, c.gateY] : [c.gateX, c.gateY + gapHalf];
+
+        for (const [gx, gy] of [p1, p2]) {
+          ctx.fillStyle = '#d9b08c';
+          ctx.strokeStyle = '#3b3026';
+          ctx.lineWidth = 2;
+          ctx.fillRect(gx - 5, gy - 5, 10, 10);
+          ctx.strokeRect(gx - 5, gy - 5, 10, 10);
+        }
+
+        // Striped barrier arm (道闸) slightly raised/angled across gate
+        ctx.save();
+        ctx.translate(p1[0], p1[1]);
+        if (isHorizGate) {
+          ctx.rotate(c.gateSide === 'bottom' ? -0.35 : 0.35);
+        } else {
+          ctx.rotate(c.gateSide === 'right' ? Math.PI / 2 - 0.35 : Math.PI / 2 + 0.35);
+        }
+        ctx.strokeStyle = '#ef4444';
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(25, 0);
+        ctx.stroke();
+        ctx.setLineDash([4, 5]);
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(3, 0);
+        ctx.lineTo(24, 0);
+        ctx.stroke();
+        ctx.restore();
+
+        // Tiny guard booth beside gate pillar
+        let boothX = p2[0] + 6;
+        let boothY = c.gateSide === 'bottom' ? p2[1] - 13 : p2[1] + 2;
+        if (!isHorizGate) {
+          boothX = c.gateSide === 'left' ? p2[0] + 3 : p2[0] - 15;
+          boothY = p2[1] + 5;
+        }
+        ctx.fillStyle = '#fffdf7';
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.6;
+        ctx.fillRect(boothX, boothY, 12, 11);
+        ctx.strokeRect(boothX, boothY, 12, 11);
+        ctx.fillStyle = '#3b82f6';
+        ctx.fillRect(boothX + 1, boothY + 1, 10, 4);
+      } else {
+        // Open unwalled block: soft lawn pad + dashed green border + pocket garden / mini-pond
+        ctx.fillStyle = c.groundColor;
+        roundRectPath(ctx, x, y, w, h, 18);
+        ctx.fill();
+
+        ctx.save();
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(93, 155, 74, 0.55)';
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, x + 1, y + 1, w - 2, h - 2, 17);
+        ctx.stroke();
+        ctx.restore();
+
+        if (c.gardenCenter) {
+          const { x: gx, y: gy } = c.gardenCenter;
+          if (c.hasPond) {
+            // Shimmering cartoon mini-pond inside one open compound
+            const pGrad = ctx.createRadialGradient(gx - 6, gy - 4, 3, gx, gy, 28);
+            pGrad.addColorStop(0, '#7dd3fc');
+            pGrad.addColorStop(1, '#38bdf8');
+            ctx.fillStyle = '#e6f4d7';
+            ctx.beginPath();
+            ctx.ellipse(gx, gy, 30, 21, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = pGrad;
+            ctx.beginPath();
+            ctx.ellipse(gx, gy, 24, 15, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#bae6fd';
+            ctx.lineWidth = 2.6;
+            ctx.stroke();
+
+            const wave = Math.sin(this.time * 2.4) * 3;
+            ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(gx - 6 + wave, gy - 2, 6, 0.2, 1.4);
+            ctx.stroke();
+          } else {
+            // Soft pocket lawn with mini shrubs & flower dots
+            ctx.fillStyle = 'rgba(150, 214, 118, 0.55)';
+            ctx.beginPath();
+            ctx.ellipse(gx, gy, 26, 17, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            const bushes = [
+              { ox: -12, oy: -4, r: 6.5, flower: '#fb7185' },
+              { ox: 10, oy: -6, r: 5.5, flower: '#fde047' },
+              { ox: 1, oy: 7, r: 6, flower: '#f9a8d4' }
+            ];
+            for (const b of bushes) {
+              ctx.fillStyle = '#5ea351';
+              ctx.beginPath();
+              ctx.arc(gx + b.ox, gy + b.oy, b.r, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = '#84c96b';
+              ctx.beginPath();
+              ctx.arc(gx + b.ox - 1.5, gy + b.oy - 1.5, b.r * 0.65, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = b.flower;
+              ctx.beginPath();
+              ctx.arc(gx + b.ox + 2, gy + b.oy - 1, 2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+
+      // Compound name badge with wall/open indicator
+      if (c.badgePos) {
+        ctx.save();
+        const badgeW = 70;
+        const badgeH = 19;
+        ctx.fillStyle = 'rgba(255, 253, 247, 0.92)';
+        roundRectPath(ctx, c.badgePos.x, c.badgePos.y, badgeW, badgeH, 9.5);
+        ctx.fill();
+        ctx.strokeStyle = c.walled ? '#a47e5c' : '#52b788';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = '#334155';
+        ctx.font = '800 10.5px "Noto Sans SC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(
+          `${c.walled ? '🧱' : '🌿'}${c.name}`,
+          c.badgePos.x + badgeW / 2,
+          c.badgePos.y + badgeH / 2 + 0.5
+        );
+        ctx.restore();
+      }
+    }
   }
 
   drawRoads(ctx) {
@@ -304,14 +450,14 @@ export class CityRenderer {
       const a = CITY.nodesMap.get(u);
       const b = CITY.nodesMap.get(v);
       ctx.strokeStyle = '#c9bca2';
-      ctx.lineWidth = 28;
+      ctx.lineWidth = 26;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
       ctx.stroke();
 
       ctx.strokeStyle = '#efe5cf';
-      ctx.lineWidth = 22;
+      ctx.lineWidth = 20;
       ctx.beginPath();
       ctx.moveTo(a.x, a.y);
       ctx.lineTo(b.x, b.y);
@@ -371,18 +517,12 @@ export class CityRenderer {
     }
     ctx.restore();
 
-    // 5. Crosswalk stripes at main intersections
-    const intersections = ['r_ncw', 'r_nce', 'r_mcw', 'r_mce', 'r_scw', 'r_sce', 'hub'];
+    // 5. Crosswalk stripes at inner main intersections
+    const intersections = CITY.crosswalkIntersections || [];
     ctx.fillStyle = 'rgba(255,255,255,0.72)';
     for (const nid of intersections) {
       const n = CITY.nodesMap.get(nid);
-      if (nid === 'hub') {
-        for (let i = -2; i <= 2; i++) {
-          ctx.fillRect(n.x - 28, n.y + i * 7 - 2, 7, 3.5);
-          ctx.fillRect(n.x + 21, n.y + i * 7 - 2, 7, 3.5);
-        }
-        continue;
-      }
+      if (!n) continue;
       for (let i = -2; i <= 2; i++) {
         ctx.fillRect(n.x + i * 7 - 2, n.y - 25, 3.5, 8);
         ctx.fillRect(n.x + i * 7 - 2, n.y + 17, 3.5, 8);
@@ -390,35 +530,29 @@ export class CityRenderer {
     }
   }
 
-  drawHubPavilion(ctx) {
-    const { hubPavilion } = CITY.park;
-    const { x, y, w, h } = hubPavilion;
-    ctx.fillStyle = 'rgba(31, 41, 55, 0.16)';
-    roundRectPath(ctx, x - w / 2 + 3, y - h / 2 + 4, w, h, 12);
-    ctx.fill();
-
-    ctx.fillStyle = '#ffb703';
-    roundRectPath(ctx, x - w / 2, y - h / 2, w, h, 12);
-    ctx.fill();
-    ctx.strokeStyle = '#1f2937';
-    ctx.lineWidth = 2.4;
-    ctx.stroke();
-
-    ctx.fillStyle = '#1f2937';
-    ctx.font = '900 12.5px "Noto Sans SC", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('🏁 骑士驿站', x, y + 1);
-
-    // Hub spot circle on Mid Ave
+  drawHubMarker(ctx) {
     const hub = CITY.nodesMap.get(CITY.hubNodeId);
+    if (!hub) return;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(hub.x, hub.y, 16, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 183, 3, 0.32)';
+    ctx.fill();
+
     ctx.beginPath();
     ctx.arc(hub.x, hub.y, 12, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 183, 3, 0.28)';
+    ctx.fillStyle = '#ffb703';
     ctx.fill();
-    ctx.strokeStyle = '#ffb703';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#1f2937';
+    ctx.lineWidth = 2.2;
     ctx.stroke();
+
+    ctx.font = '12px system-ui, "Apple Color Emoji", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('🏁', hub.x, hub.y + 0.5);
+    ctx.restore();
   }
 
   drawRouteChevrons(ctx, points, spacing = 36, speed = 42, color = '#ffffff') {
@@ -740,7 +874,7 @@ export class CityRenderer {
 
         // Building label
         ctx.fillStyle = '#ffffff';
-        ctx.font = '900 13px "Noto Sans SC", sans-serif';
+        ctx.font = '900 12px "Noto Sans SC", sans-serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(b.label, b.x, b.y - 2);
@@ -813,15 +947,18 @@ export class CityRenderer {
       ctx.restore();
 
       // Icon & shop name
-      ctx.font = '20px system-ui, "Apple Color Emoji", sans-serif';
+      ctx.font = '19px system-ui, "Apple Color Emoji", sans-serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(s.icon, left + 10, top + 35);
+      ctx.fillText(s.icon, left + 8, top + 34);
 
       ctx.fillStyle = '#1f2937';
-      ctx.font = '900 13px "Noto Sans SC", sans-serif';
+      ctx.font =
+        s.name.length >= 5
+          ? '900 11.5px "Noto Sans SC", sans-serif'
+          : '900 12.5px "Noto Sans SC", sans-serif';
       ctx.textAlign = 'left';
-      ctx.fillText(s.name, left + 38, top + 35);
+      ctx.fillText(s.name, left + 33, top + 34);
 
       // Curb pickup dot on the road
       const node = CITY.nodesMap.get(s.nodeId);

@@ -474,6 +474,25 @@ button {
   border: 1.5px solid #bcae92;
 }
 
+.legend-wall {
+  display: inline-block;
+  width: 12px;
+  height: 10px;
+  border-radius: 2px;
+  background: #e9e5d1;
+  border: 2px solid #8b6848;
+  border-bottom-color: transparent;
+}
+
+.legend-open {
+  display: inline-block;
+  width: 12px;
+  height: 10px;
+  border-radius: 3px;
+  background: #dff2cc;
+  border: 1.5px dashed #5d9b4a;
+}
+
 /* Turbo Boost Active Skill Button */
 .turbo-btn {
   position: absolute;
@@ -1465,13 +1484,14 @@ button {
   .map-legend {
     bottom: 6px;
     left: 6px;
-    font-size: 10px;
+    font-size: 9.5px;
     padding: 4px 8px;
-    gap: 7px;
+    gap: 6px;
+    white-space: nowrap;
   }
 
   .legend-line {
-    width: 18px;
+    width: 14px;
     height: 4px;
   }
 
@@ -1821,8 +1841,10 @@ button {
     font-size: 13px;
   }
 
-  .map-legend .legend-item:nth-child(3) {
-    display: none;
+  .map-legend .legend-wall,
+  .map-legend .legend-open {
+    width: 10px;
+    height: 9px;
   }
 }
 

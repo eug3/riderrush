@@ -1,5 +1,9 @@
 /**
- * Cartoon Top-Down City Definition, Road Graph, and Shortest-Path Engine.
+ * Procedural Cartoon Top-Down City Generator, Road Graph, and Shortest-Path Engine.
+ * Every round generates a fresh city layout with 6 shops, 6 residential compounds
+ * (strictly 3 walled single-gate compounds + 3 open 4-way compounds), 18 buildings,
+ * and precomputed all-pairs shortest travel times.
+ *
  * Pure ES module shared by the browser runtime and Node.js unit tests.
  */
 
@@ -14,351 +18,139 @@ export const ROAD_SPEED_MULT = {
   alley: 0.65
 };
 
-const NODES_LIST = [
-  // North Avenue (y = 135)
-  { id: 'r_nw', x: 140, y: 135, kind: 'road' },
-  { id: 'shop_tea', x: 260, y: 135, kind: 'shop' },
-  { id: 'r_ncw', x: 445, y: 135, kind: 'road' },
-  { id: 'shop_burger', x: 600, y: 135, kind: 'shop' },
-  { id: 'r_nce', x: 755, y: 135, kind: 'road' },
-  { id: 'r_guihua_gate', x: 908, y: 135, kind: 'road' },
-  { id: 'shop_ramen', x: 990, y: 135, kind: 'shop' },
-  { id: 'r_ne', x: 1060, y: 135, kind: 'road' },
-
-  // Mid Avenue (y = 415)
-  { id: 'r_mw', x: 140, y: 415, kind: 'road' },
-  { id: 'r_sun_gate', x: 292, y: 415, kind: 'road' },
-  { id: 'r_mcw', x: 445, y: 415, kind: 'road' },
-  { id: 'hub', x: 600, y: 415, kind: 'hub' },
-  { id: 'r_mce', x: 755, y: 415, kind: 'road' },
-  { id: 'r_jinxiu_gate', x: 908, y: 415, kind: 'road' },
-  { id: 'r_me', x: 1060, y: 415, kind: 'road' },
-
-  // South Avenue (y = 675)
-  { id: 'r_sw', x: 140, y: 675, kind: 'road' },
-  { id: 'shop_bbq', x: 218, y: 675, kind: 'shop' },
-  { id: 'r_star_gate', x: 292, y: 675, kind: 'road' },
-  { id: 'r_scw', x: 445, y: 675, kind: 'road' },
-  { id: 'shop_fruit', x: 600, y: 675, kind: 'shop' },
-  { id: 'r_sce', x: 755, y: 675, kind: 'road' },
-  { id: 'shop_chicken', x: 935, y: 675, kind: 'shop' },
-  { id: 'r_se', x: 1060, y: 675, kind: 'road' },
-
-  // Compound 1: 阳光苑 (NW Block, gate on Mid Ave at 292,415)
-  { id: 'a_sun_mid', x: 292, y: 326, kind: 'road' },
-  { id: 'b_sun_1', x: 228, y: 326, kind: 'building' },
-  { id: 'b_sun_2', x: 356, y: 326, kind: 'building' },
-  { id: 'b_sun_3', x: 292, y: 248, kind: 'building' },
-
-  // Compound 2: 桂花里 (NE Block, gate on North Ave at 908,135)
-  { id: 'a_gui_mid', x: 908, y: 250, kind: 'road' },
-  { id: 'b_gui_1', x: 842, y: 250, kind: 'building' },
-  { id: 'b_gui_2', x: 972, y: 250, kind: 'building' },
-  { id: 'b_gui_3', x: 908, y: 308, kind: 'building' },
-
-  // Compound 3: 星海湾 (SW Block, gate on South Ave at 292,675)
-  { id: 'a_star_mid', x: 292, y: 590, kind: 'road' },
-  { id: 'b_star_1', x: 228, y: 590, kind: 'building' },
-  { id: 'b_star_2', x: 356, y: 590, kind: 'building' },
-  { id: 'b_star_3', x: 292, y: 518, kind: 'building' },
-
-  // Compound 4: 梧桐阁 (SC Block, gate on Mid Ave at 600,415 = hub)
-  { id: 'a_wu_mid', x: 600, y: 520, kind: 'road' },
-  { id: 'b_wu_1', x: 534, y: 520, kind: 'building' },
-  { id: 'b_wu_2', x: 666, y: 520, kind: 'building' },
-  { id: 'b_wu_3', x: 600, y: 566, kind: 'building' },
-
-  // Compound 5: 锦绣城 (SE Block, gate on Mid Ave at 908,415)
-  { id: 'a_jin_mid', x: 908, y: 520, kind: 'road' },
-  { id: 'b_jin_1', x: 844, y: 520, kind: 'building' },
-  { id: 'b_jin_2', x: 972, y: 520, kind: 'building' },
-  { id: 'b_jin_3', x: 908, y: 566, kind: 'building' }
+const CITY_THEMES = [
+  { name: '晴朗草坪', grassStops: ['#a8d879', '#9cd06e', '#91c665'] },
+  { name: '暖阳初夏', grassStops: ['#b3dc81', '#a0cf6e', '#8ec262'] },
+  { name: '清新公园', grassStops: ['#9ed685', '#8fca78', '#83be6f'] }
 ];
 
-const EDGES_LIST = [
-  // North Ave
-  ['r_nw', 'shop_tea', 'main'],
-  ['shop_tea', 'r_ncw', 'main'],
-  ['r_ncw', 'shop_burger', 'main'],
-  ['shop_burger', 'r_nce', 'main'],
-  ['r_nce', 'r_guihua_gate', 'main'],
-  ['r_guihua_gate', 'shop_ramen', 'main'],
-  ['shop_ramen', 'r_ne', 'main'],
-
-  // Mid Ave
-  ['r_mw', 'r_sun_gate', 'main'],
-  ['r_sun_gate', 'r_mcw', 'main'],
-  ['r_mcw', 'hub', 'main'],
-  ['hub', 'r_mce', 'main'],
-  ['r_mce', 'r_jinxiu_gate', 'main'],
-  ['r_jinxiu_gate', 'r_me', 'main'],
-
-  // South Ave
-  ['r_sw', 'shop_bbq', 'main'],
-  ['shop_bbq', 'r_star_gate', 'main'],
-  ['r_star_gate', 'r_scw', 'main'],
-  ['r_scw', 'shop_fruit', 'main'],
-  ['shop_fruit', 'r_sce', 'main'],
-  ['r_sce', 'shop_chicken', 'main'],
-  ['shop_chicken', 'r_se', 'main'],
-
-  // Vertical Avenues
-  ['r_nw', 'r_mw', 'main'],
-  ['r_mw', 'r_sw', 'main'],
-  ['r_ncw', 'r_mcw', 'main'],
-  ['r_mcw', 'r_scw', 'main'],
-  ['r_nce', 'r_mce', 'main'],
-  ['r_mce', 'r_sce', 'main'],
-  ['r_ne', 'r_me', 'main'],
-  ['r_me', 'r_se', 'main'],
-
-  // Compound 1: 阳光苑 alleys
-  ['r_sun_gate', 'a_sun_mid', 'alley'],
-  ['a_sun_mid', 'b_sun_1', 'alley'],
-  ['a_sun_mid', 'b_sun_2', 'alley'],
-  ['a_sun_mid', 'b_sun_3', 'alley'],
-
-  // Compound 2: 桂花里 alleys
-  ['r_guihua_gate', 'a_gui_mid', 'alley'],
-  ['a_gui_mid', 'b_gui_1', 'alley'],
-  ['a_gui_mid', 'b_gui_2', 'alley'],
-  ['a_gui_mid', 'b_gui_3', 'alley'],
-
-  // Compound 3: 星海湾 alleys
-  ['r_star_gate', 'a_star_mid', 'alley'],
-  ['a_star_mid', 'b_star_1', 'alley'],
-  ['a_star_mid', 'b_star_2', 'alley'],
-  ['a_star_mid', 'b_star_3', 'alley'],
-
-  // Compound 4: 梧桐阁 alleys
-  ['hub', 'a_wu_mid', 'alley'],
-  ['a_wu_mid', 'b_wu_1', 'alley'],
-  ['a_wu_mid', 'b_wu_2', 'alley'],
-  ['a_wu_mid', 'b_wu_3', 'alley'],
-
-  // Compound 5: 锦绣城 alleys
-  ['r_jinxiu_gate', 'a_jin_mid', 'alley'],
-  ['a_jin_mid', 'b_jin_1', 'alley'],
-  ['a_jin_mid', 'b_jin_2', 'alley'],
-  ['a_jin_mid', 'b_jin_3', 'alley']
-];
-
-export const SHOPS = [
+const SHOP_TEMPLATES = [
   {
     id: 'shop_tea',
-    nodeId: 'shop_tea',
     name: '波波奶茶',
     category: '饮品',
     icon: '🧋',
     color: '#ff6b8b',
     awning: ['#ff6b8b', '#fff5f7'],
-    x: 260,
-    y: 66,
-    w: 118,
-    h: 54,
     baseFeeBonus: 0
   },
   {
     id: 'shop_burger',
-    nodeId: 'shop_burger',
     name: '阿强汉堡',
     category: '快餐',
     icon: '🍔',
     color: '#ff9f1c',
     awning: ['#ff9f1c', '#fff7e6'],
-    x: 600,
-    y: 66,
-    w: 118,
-    h: 54,
     baseFeeBonus: 1
   },
   {
     id: 'shop_ramen',
-    nodeId: 'shop_ramen',
     name: '一碗拉面',
     category: '面馆',
     icon: '🍜',
     color: '#ef476f',
     awning: ['#ef476f', '#fff0f3'],
-    x: 990,
-    y: 66,
-    w: 114,
-    h: 54,
     baseFeeBonus: 1.5
   },
   {
     id: 'shop_bbq',
-    nodeId: 'shop_bbq',
     name: '深夜烧烤',
     category: '烧烤',
     icon: '🍢',
     color: '#f3722c',
     awning: ['#f3722c', '#fff2eb'],
-    x: 218,
-    y: 742,
-    w: 114,
-    h: 54,
     baseFeeBonus: 2
   },
   {
     id: 'shop_fruit',
-    nodeId: 'shop_fruit',
     name: '鲜果切铺',
     category: '生鲜',
     icon: '🍉',
     color: '#2ec4b6',
     awning: ['#2ec4b6', '#e9fbf9'],
-    x: 600,
-    y: 742,
-    w: 118,
-    h: 54,
     baseFeeBonus: 0.5
   },
   {
     id: 'shop_chicken',
-    nodeId: 'shop_chicken',
     name: '脆皮炸鸡',
     category: '炸物',
     icon: '🍗',
     color: '#e6a800',
     awning: ['#f5b700', '#fffbeb'],
-    x: 935,
-    y: 742,
-    w: 118,
-    h: 54,
     baseFeeBonus: 1
+  },
+  {
+    id: 'shop_panfried',
+    name: '老街生煎',
+    category: '点心',
+    icon: '🥟',
+    color: '#e07a5f',
+    awning: ['#e07a5f', '#fff4f0'],
+    baseFeeBonus: 1
+  },
+  {
+    id: 'shop_lobster',
+    name: '香辣小龙虾',
+    category: '夜宵',
+    icon: '🦞',
+    color: '#d90429',
+    awning: ['#ef233c', '#fff0f2'],
+    baseFeeBonus: 2
   }
 ];
 
-export const COMPOUNDS = [
-  {
-    id: 'c_sunshine',
-    name: '阳光苑',
-    rect: { x: 174, y: 168, w: 238, h: 214 },
-    groundColor: '#e9e5d1',
-    roofColor: '#e07a5f',
-    roofTrim: '#c55f44',
-    gateSide: 'bottom',
-    gateX: 292,
-    gateY: 382,
-    buildings: [
-      { id: 'b_sun_1', nodeId: 'b_sun_1', label: '1栋', fullName: '阳光苑 1栋', x: 228, y: 280, w: 68, h: 44 },
-      { id: 'b_sun_2', nodeId: 'b_sun_2', label: '2栋', fullName: '阳光苑 2栋', x: 356, y: 280, w: 68, h: 44 },
-      { id: 'b_sun_3', nodeId: 'b_sun_3', label: '3栋', fullName: '阳光苑 3栋', x: 292, y: 204, w: 76, h: 44 }
-    ]
-  },
-  {
-    id: 'c_osmanthus',
-    name: '桂花里',
-    rect: { x: 788, y: 168, w: 238, h: 214 },
-    groundColor: '#e4ead8',
-    roofColor: '#6b9080',
-    roofTrim: '#4f7363',
-    gateSide: 'top',
-    gateX: 908,
-    gateY: 168,
-    buildings: [
-      { id: 'b_gui_1', nodeId: 'b_gui_1', label: '1栋', fullName: '桂花里 1栋', x: 842, y: 206, w: 70, h: 44 },
-      { id: 'b_gui_2', nodeId: 'b_gui_2', label: '2栋', fullName: '桂花里 2栋', x: 972, y: 206, w: 70, h: 44 },
-      { id: 'b_gui_3', nodeId: 'b_gui_3', label: '3栋', fullName: '桂花里 3栋', x: 908, y: 350, w: 74, h: 44 }
-    ]
-  },
-  {
-    id: 'c_starbay',
-    name: '星海湾',
-    rect: { x: 174, y: 448, w: 238, h: 194 },
-    groundColor: '#e2ebf0',
-    roofColor: '#4ea8de',
-    roofTrim: '#3488bd',
-    gateSide: 'bottom',
-    gateX: 292,
-    gateY: 642,
-    buildings: [
-      { id: 'b_star_1', nodeId: 'b_star_1', label: '1栋', fullName: '星海湾 1栋', x: 228, y: 542, w: 68, h: 44 },
-      { id: 'b_star_2', nodeId: 'b_star_2', label: '2栋', fullName: '星海湾 2栋', x: 356, y: 542, w: 68, h: 44 },
-      { id: 'b_star_3', nodeId: 'b_star_3', label: '3栋', fullName: '星海湾 3栋', x: 292, y: 476, w: 76, h: 42 }
-    ]
-  },
-  {
-    id: 'c_wutong',
-    name: '梧桐阁',
-    rect: { x: 478, y: 448, w: 244, h: 194 },
-    groundColor: '#efe7d6',
-    roofColor: '#d99b26',
-    roofTrim: '#b57b14',
-    gateSide: 'top',
-    gateX: 600,
-    gateY: 448,
-    buildings: [
-      { id: 'b_wu_1', nodeId: 'b_wu_1', label: '1栋', fullName: '梧桐阁 1栋', x: 534, y: 478, w: 70, h: 42 },
-      { id: 'b_wu_2', nodeId: 'b_wu_2', label: '2栋', fullName: '梧桐阁 2栋', x: 666, y: 478, w: 70, h: 42 },
-      { id: 'b_wu_3', nodeId: 'b_wu_3', label: '3栋', fullName: '梧桐阁 3栋', x: 600, y: 608, w: 78, h: 44 }
-    ]
-  },
-  {
-    id: 'c_jinxiu',
-    name: '锦绣城',
-    rect: { x: 788, y: 448, w: 238, h: 194 },
-    groundColor: '#f1e4de',
-    roofColor: '#d66853',
-    roofTrim: '#b34b37',
-    gateSide: 'top',
-    gateX: 908,
-    gateY: 448,
-    buildings: [
-      { id: 'b_jin_1', nodeId: 'b_jin_1', label: '1栋', fullName: '锦绣城 1栋', x: 844, y: 478, w: 70, h: 42 },
-      { id: 'b_jin_2', nodeId: 'b_jin_2', label: '2栋', fullName: '锦绣城 2栋', x: 972, y: 478, w: 70, h: 42 },
-      { id: 'b_jin_3', nodeId: 'b_jin_3', label: '3栋', fullName: '锦绣城 3栋', x: 908, y: 608, w: 78, h: 44 }
-    ]
+const COMPOUND_TEMPLATES = [
+  { slug: 'sun', name: '阳光苑', groundColor: '#e9e5d1', roofColor: '#e07a5f', roofTrim: '#c55f44' },
+  { slug: 'gui', name: '桂花里', groundColor: '#e4ead8', roofColor: '#6b9080', roofTrim: '#4f7363' },
+  { slug: 'star', name: '星海湾', groundColor: '#e2ebf0', roofColor: '#4ea8de', roofTrim: '#3488bd' },
+  { slug: 'wu', name: '梧桐阁', groundColor: '#efe7d6', roofColor: '#d99b26', roofTrim: '#b57b14' },
+  { slug: 'jin', name: '锦绣城', groundColor: '#f1e4de', roofColor: '#d66853', roofTrim: '#b34b37' },
+  { slug: 'cui', name: '翠竹轩', groundColor: '#e3eee0', roofColor: '#52b788', roofTrim: '#3b8c66' },
+  { slug: 'yun', name: '云溪府', groundColor: '#e6e8f2', roofColor: '#5e60ce', roofTrim: '#4446a3' },
+  { slug: 'hai', name: '海棠居', groundColor: '#f4e6eb', roofColor: '#c95d84', roofTrim: '#9e4364' },
+  { slug: 'qing', name: '青枫里', groundColor: '#e8ecd8', roofColor: '#8d99ae', roofTrim: '#647085' },
+  { slug: 'lang', name: '朗月湾', groundColor: '#e4eef0', roofColor: '#2a9d8f', roofTrim: '#1f776c' }
+];
+
+function normalizeSeed(seed) {
+  if (typeof seed === 'number' && Number.isFinite(seed)) {
+    return seed >>> 0;
   }
-];
+  return (Date.now() ^ Math.floor(Math.random() * 0xffffffff)) >>> 0;
+}
 
-export const PARK = {
-  rect: { x: 478, y: 168, w: 244, h: 214 },
-  pond: { x: 600, y: 252, rx: 56, ry: 36 },
-  hubPavilion: { x: 600, y: 360, w: 112, h: 32 }
-};
-
-export const DECOR_TREES = [
-  { x: 56, y: 74, r: 22 }, { x: 86, y: 206, r: 19 }, { x: 58, y: 318, r: 24 },
-  { x: 78, y: 495, r: 20 }, { x: 62, y: 612, r: 23 }, { x: 76, y: 746, r: 19 },
-  { x: 1138, y: 82, r: 22 }, { x: 1128, y: 224, r: 20 }, { x: 1146, y: 348, r: 24 },
-  { x: 1128, y: 492, r: 21 }, { x: 1144, y: 618, r: 23 }, { x: 1134, y: 742, r: 20 },
-  { x: 425, y: 68, r: 18 }, { x: 775, y: 68, r: 19 },
-  { x: 425, y: 744, r: 19 }, { x: 775, y: 744, r: 18 },
-  { x: 512, y: 204, r: 18 }, { x: 688, y: 206, r: 19 },
-  { x: 508, y: 322, r: 17 }, { x: 694, y: 320, r: 18 },
-  { x: 542, y: 340, r: 12 }, { x: 658, y: 342, r: 13 },
-  { x: 205, y: 360, r: 13 }, { x: 378, y: 360, r: 13 },
-  { x: 824, y: 348, r: 13 }, { x: 992, y: 348, r: 13 },
-  { x: 516, y: 604, r: 13 }, { x: 684, y: 604, r: 13 },
-  { x: 826, y: 604, r: 13 }, { x: 992, y: 604, r: 13 }
-];
-
-const NODES_MAP = new Map(NODES_LIST.map((n) => [n.id, n]));
-const SHOPS_MAP = new Map(SHOPS.map((s) => [s.id, s]));
-const BUILDINGS_LIST = COMPOUNDS.flatMap((c) =>
-  c.buildings.map((b) => ({
-    ...b,
-    compoundId: c.id,
-    compoundName: c.name,
-    roofColor: c.roofColor
-  }))
-);
-const BUILDINGS_MAP = new Map(BUILDINGS_LIST.map((b) => [b.id, b]));
+function createRng(seed) {
+  let state = seed >>> 0;
+  const rand = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const randInt = (min, max) => min + Math.floor(rand() * (max - min + 1));
+  const shuffle = (arr) => {
+    const out = arr.slice();
+    for (let i = out.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [out[i], out[j]] = [out[j], out[i]];
+    }
+    return out;
+  };
+  return { rand, randInt, shuffle };
+}
 
 export function euclidean(a, b) {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
-export function buildAdjacency() {
+export function buildAdjacency(nodesMap, edges) {
   const adj = new Map();
-  for (const node of NODES_LIST) {
-    adj.set(node.id, []);
+  for (const nodeId of nodesMap.keys()) {
+    adj.set(nodeId, []);
   }
-  for (const [u, v, roadType] of EDGES_LIST) {
-    const nu = NODES_MAP.get(u);
-    const nv = NODES_MAP.get(v);
+  for (const [u, v, roadType] of edges) {
+    const nu = nodesMap.get(u);
+    const nv = nodesMap.get(v);
     if (!nu || !nv) {
       throw new Error(`Invalid edge referencing missing node: ${u} -> ${v}`);
     }
@@ -371,20 +163,18 @@ export function buildAdjacency() {
   return adj;
 }
 
-const ADJACENCY = buildAdjacency();
-
-function runDijkstra(startId) {
+function runDijkstra(nodes, adjacency, startId) {
   const dist = new Map();
   const prev = new Map();
   const prevEdge = new Map();
   const visited = new Set();
 
-  for (const node of NODES_LIST) {
+  for (const node of nodes) {
     dist.set(node.id, Infinity);
   }
   dist.set(startId, 0);
 
-  while (visited.size < NODES_LIST.length) {
+  while (visited.size < nodes.length) {
     let bestId = null;
     let bestCost = Infinity;
     for (const [id, cost] of dist.entries()) {
@@ -396,7 +186,7 @@ function runDijkstra(startId) {
     if (bestId === null || bestCost === Infinity) break;
     visited.add(bestId);
 
-    for (const edge of ADJACENCY.get(bestId)) {
+    for (const edge of adjacency.get(bestId)) {
       if (visited.has(edge.to)) continue;
       const alt = bestCost + edge.time;
       if (alt < dist.get(edge.to)) {
@@ -410,12 +200,12 @@ function runDijkstra(startId) {
   return { dist, prev, prevEdge };
 }
 
-export function precomputeAllPairs() {
+export function precomputeAllPairs(nodes, adjacency) {
   const table = new Map();
-  for (const startNode of NODES_LIST) {
-    const { dist, prev, prevEdge } = runDijkstra(startNode.id);
+  for (const startNode of nodes) {
+    const { dist, prev, prevEdge } = runDijkstra(nodes, adjacency, startNode.id);
     const inner = new Map();
-    for (const endNode of NODES_LIST) {
+    for (const endNode of nodes) {
       const time = dist.get(endNode.id);
       if (time === Infinity) {
         inner.set(endNode.id, null);
@@ -448,10 +238,497 @@ export function precomputeAllPairs() {
   return table;
 }
 
-export const ALL_PAIRS = precomputeAllPairs();
+export function createCity(seed) {
+  const normalizedSeed = normalizeSeed(seed);
+  const { rand, randInt, shuffle } = createRng(normalizedSeed);
+  const theme = CITY_THEMES[randInt(0, CITY_THEMES.length - 1)];
+
+  // 1. Randomized main road grid (kept safely within mobile cropX=70, cropY=16)
+  const xs = [
+    138 + randInt(-6, 8),
+    445 + randInt(-28, 28),
+    755 + randInt(-28, 28),
+    1062 + randInt(-8, 6)
+  ];
+  const ys = [
+    135 + randInt(-6, 6),
+    408 + randInt(-22, 22),
+    675 + randInt(-6, 6)
+  ];
+
+  const nodes = [];
+  const nodesMap = new Map();
+  const edges = [];
+
+  const addNode = (node) => {
+    if (nodesMap.has(node.id)) return nodesMap.get(node.id);
+    nodes.push(node);
+    nodesMap.set(node.id, node);
+    return node;
+  };
+
+  const intIds = [
+    ['r_nw', 'r_ncw', 'r_nce', 'r_ne'],
+    ['r_mw', 'r_mcw', 'r_mce', 'r_me'],
+    ['r_sw', 'r_scw', 'r_sce', 'r_se']
+  ];
+  const intersections = [];
+  const crosswalkIntersections = ['r_ncw', 'r_nce', 'r_mcw', 'r_mce', 'r_scw', 'r_sce'];
+
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 4; c++) {
+      const id = intIds[r][c];
+      addNode({ id, x: xs[c], y: ys[r], kind: 'road' });
+      intersections.push(id);
+    }
+  }
+
+  // Register 17 straight main-road segments so gates, hub, and shops merge cleanly
+  const segments = new Map();
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      const key = `h_${r}_${c}`;
+      segments.set(key, {
+        axis: 'x',
+        fixed: ys[r],
+        min: xs[c],
+        max: xs[c + 1],
+        entries: [
+          { nodeId: intIds[r][c], coord: xs[c], isEndpoint: true },
+          { nodeId: intIds[r][c + 1], coord: xs[c + 1], isEndpoint: true }
+        ]
+      });
+    }
+  }
+  for (let c = 0; c < 4; c++) {
+    for (let r = 0; r < 2; r++) {
+      const key = `v_${c}_${r}`;
+      segments.set(key, {
+        axis: 'y',
+        fixed: xs[c],
+        min: ys[r],
+        max: ys[r + 1],
+        entries: [
+          { nodeId: intIds[r][c], coord: ys[r], isEndpoint: true },
+          { nodeId: intIds[r + 1][c], coord: ys[r + 1], isEndpoint: true }
+        ]
+      });
+    }
+  }
+
+  const attachRoadNode = (segKey, rawCoord, preferredId, kind = 'road') => {
+    const seg = segments.get(segKey);
+    const coord = Math.round(Math.max(seg.min, Math.min(seg.max, rawCoord)));
+    for (const entry of seg.entries) {
+      if (Math.abs(entry.coord - coord) <= 6) {
+        return entry.nodeId;
+      }
+    }
+    const x = seg.axis === 'x' ? coord : seg.fixed;
+    const y = seg.axis === 'x' ? seg.fixed : coord;
+    let finalId = preferredId;
+    let suffix = 2;
+    while (nodesMap.has(finalId)) {
+      finalId = `${preferredId}_${suffix++}`;
+    }
+    addNode({ id: finalId, x, y, kind });
+    seg.entries.push({ nodeId: finalId, coord, isEndpoint: false });
+    return finalId;
+  };
+
+  // 2. Attach central hub on Mid Ave middle segment
+  const hubX = Math.round((xs[1] + xs[2]) / 2);
+  const hubNodeId = attachRoadNode('h_1_1', hubX, 'hub', 'hub');
+
+  // 3. Assign strictly 3 walled + 3 open compounds across the 2x3 city blocks
+  const row0Flags = shuffle([true, true, false]);
+  const row1Flags = shuffle([true, false, false]);
+  const walledGrid = rand() < 0.5 ? [row0Flags, row1Flags] : [row1Flags, row0Flags];
+
+  const chosenCompoundTpls = shuffle(COMPOUND_TEMPLATES).slice(0, 6);
+  const compounds = [];
+  const buildingsList = [];
+  const openCompoundIndices = [];
+
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 3; col++) {
+      const idx = row * 3 + col;
+      const tpl = chosenCompoundTpls[idx];
+      const walled = walledGrid[row][col];
+      if (!walled) openCompoundIndices.push(idx);
+
+      const colLeft = xs[col];
+      const colRight = xs[col + 1];
+      const rowTop = ys[row];
+      const rowBottom = ys[row + 1];
+
+      const rect = {
+        x: colLeft + 34,
+        y: rowTop + 33,
+        w: colRight - colLeft - 68,
+        h: rowBottom - rowTop - 66
+      };
+      const cx = Math.round(rect.x + rect.w / 2);
+      const cy = Math.round(rect.y + rect.h / 2);
+      const compoundId = `c_${tpl.slug}`;
+      const midNodeId = `a_${tpl.slug}_mid`;
+
+      if (walled) {
+        const bw = 56;
+        const bh = 36;
+        const gateSide = ['top', 'bottom', 'left', 'right'][randInt(0, 3)];
+        let gateNodeId;
+        let gateX;
+        let gateY;
+        let midPos;
+        let bSpecs;
+        let badgePos;
+
+        if (gateSide === 'bottom') {
+          gateNodeId = attachRoadNode(`h_${row + 1}_${col}`, cx, `g_${tpl.slug}_b`);
+          gateX = nodesMap.get(gateNodeId).x;
+          gateY = rect.y + rect.h;
+          const midY = Math.round(cy + rect.h * 0.24);
+          midPos = { x: gateX, y: midY };
+          bSpecs = [
+            { bx: Math.round(cx - rect.w * 0.30), by: Math.round(cy + rect.h * 0.02), nx: Math.round(cx - rect.w * 0.30), ny: midY },
+            { bx: Math.round(cx + rect.w * 0.30), by: Math.round(cy + rect.h * 0.02), nx: Math.round(cx + rect.w * 0.30), ny: midY },
+            { bx: gateX, by: Math.round(cy - rect.h * 0.28), nx: gateX, ny: Math.round(cy - rect.h * 0.06) }
+          ];
+          badgePos = { x: rect.x + 8, y: rect.y + rect.h - 24 };
+        } else if (gateSide === 'top') {
+          gateNodeId = attachRoadNode(`h_${row}_${col}`, cx, `g_${tpl.slug}_t`);
+          gateX = nodesMap.get(gateNodeId).x;
+          gateY = rect.y;
+          const midY = Math.round(cy - rect.h * 0.24);
+          midPos = { x: gateX, y: midY };
+          bSpecs = [
+            { bx: Math.round(cx - rect.w * 0.30), by: Math.round(cy - rect.h * 0.02), nx: Math.round(cx - rect.w * 0.30), ny: midY },
+            { bx: Math.round(cx + rect.w * 0.30), by: Math.round(cy - rect.h * 0.02), nx: Math.round(cx + rect.w * 0.30), ny: midY },
+            { bx: gateX, by: Math.round(cy + rect.h * 0.28), nx: gateX, ny: Math.round(cy + rect.h * 0.06) }
+          ];
+          badgePos = { x: rect.x + 8, y: rect.y + 6 };
+        } else if (gateSide === 'left') {
+          gateNodeId = attachRoadNode(`v_${col}_${row}`, cy, `g_${tpl.slug}_l`);
+          gateX = rect.x;
+          gateY = nodesMap.get(gateNodeId).y;
+          const midX = Math.round(cx - rect.w * 0.20);
+          midPos = { x: midX, y: gateY };
+          const b12x = Math.round(cx - rect.w * 0.12);
+          bSpecs = [
+            { bx: b12x, by: Math.round(cy - rect.h * 0.29), nx: midX, ny: Math.round(cy - rect.h * 0.29) },
+            { bx: b12x, by: Math.round(cy + rect.h * 0.29), nx: midX, ny: Math.round(cy + rect.h * 0.29) },
+            { bx: Math.round(cx + rect.w * 0.28), by: gateY, nx: Math.round(cx + rect.w * 0.09), ny: gateY }
+          ];
+          badgePos = { x: rect.x + rect.w - 78, y: rect.y + rect.h - 24 };
+        } else {
+          gateNodeId = attachRoadNode(`v_${col + 1}_${row}`, cy, `g_${tpl.slug}_r`);
+          gateX = rect.x + rect.w;
+          gateY = nodesMap.get(gateNodeId).y;
+          const midX = Math.round(cx + rect.w * 0.20);
+          midPos = { x: midX, y: gateY };
+          const b12x = Math.round(cx + rect.w * 0.12);
+          bSpecs = [
+            { bx: b12x, by: Math.round(cy - rect.h * 0.29), nx: midX, ny: Math.round(cy - rect.h * 0.29) },
+            { bx: b12x, by: Math.round(cy + rect.h * 0.29), nx: midX, ny: Math.round(cy + rect.h * 0.29) },
+            { bx: Math.round(cx - rect.w * 0.28), by: gateY, nx: Math.round(cx - rect.w * 0.09), ny: gateY }
+          ];
+          badgePos = { x: rect.x + 8, y: rect.y + rect.h - 24 };
+        }
+
+        addNode({ id: midNodeId, x: midPos.x, y: midPos.y, kind: 'road' });
+        edges.push([gateNodeId, midNodeId, 'alley']);
+
+        const cBuildings = bSpecs.map((spec, bIdx) => {
+          const bNum = bIdx + 1;
+          const bId = `b_${tpl.slug}_${bNum}`;
+          addNode({ id: bId, x: spec.nx, y: spec.ny, kind: 'building' });
+          edges.push([midNodeId, bId, 'alley']);
+          const bObj = {
+            id: bId,
+            nodeId: bId,
+            label: `${bNum}栋`,
+            fullName: `${tpl.name} ${bNum}栋`,
+            x: spec.bx,
+            y: spec.by,
+            w: bw,
+            h: bh,
+            compoundId,
+            compoundName: tpl.name,
+            roofColor: tpl.roofColor
+          };
+          buildingsList.push(bObj);
+          return bObj;
+        });
+
+        compounds.push({
+          id: compoundId,
+          slug: tpl.slug,
+          name: tpl.name,
+          row,
+          col,
+          rect,
+          groundColor: tpl.groundColor,
+          roofColor: tpl.roofColor,
+          roofTrim: tpl.roofTrim,
+          walled: true,
+          gateSide,
+          gateX,
+          gateY,
+          gateNodeIds: [gateNodeId],
+          midNodeId,
+          gardenCorner: null,
+          gardenCenter: null,
+          hasPond: false,
+          badgePos,
+          buildings: cBuildings
+        });
+      } else {
+        // Open unwalled compound: 4-way cross-through passages on all 4 sides
+        const bw = 54;
+        const bh = 34;
+        const topGate = attachRoadNode(`h_${row}_${col}`, cx, `g_${tpl.slug}_t`);
+        const bottomGate = attachRoadNode(`h_${row + 1}_${col}`, cx, `g_${tpl.slug}_b`);
+        const leftGate = attachRoadNode(`v_${col}_${row}`, cy, `g_${tpl.slug}_l`);
+        const rightGate = attachRoadNode(`v_${col + 1}_${row}`, cy, `g_${tpl.slug}_r`);
+
+        addNode({ id: midNodeId, x: cx, y: cy, kind: 'road' });
+
+        const qxLeft = Math.round(cx - rect.w * 0.27);
+        const qxRight = Math.round(cx + rect.w * 0.27);
+        const qyTop = Math.round(cy - rect.h * 0.27);
+        const qyBottom = Math.round(cy + rect.h * 0.27);
+
+        const quadSpecs = {
+          nw: { bx: qxLeft, by: qyTop, arm: 'left', nx: qxLeft, ny: cy },
+          ne: { bx: qxRight, by: qyTop, arm: 'top', nx: cx, ny: qyTop },
+          se: { bx: qxRight, by: qyBottom, arm: 'right', nx: qxRight, ny: cy },
+          sw: { bx: qxLeft, by: qyBottom, arm: 'bottom', nx: cx, ny: qyBottom }
+        };
+
+        const quads = shuffle(['nw', 'ne', 'se', 'sw']);
+        const bQuads = quads.slice(0, 3);
+        const gardenCorner = quads[3];
+        const gSpec = quadSpecs[gardenCorner];
+        const gardenCenter = { x: gSpec.bx, y: gSpec.by };
+        const badgePos = {
+          x: Math.round(Math.max(rect.x + 6, Math.min(rect.x + rect.w - 76, gSpec.bx - 35))),
+          y: gardenCorner === 'nw' || gardenCorner === 'ne' ? gSpec.by + 16 : gSpec.by - 34
+        };
+
+        const armNode = { top: null, bottom: null, left: null, right: null };
+        const cBuildings = bQuads.map((qKey, bIdx) => {
+          const bNum = bIdx + 1;
+          const bId = `b_${tpl.slug}_${bNum}`;
+          const spec = quadSpecs[qKey];
+          addNode({ id: bId, x: spec.nx, y: spec.ny, kind: 'building' });
+          armNode[spec.arm] = bId;
+          const bObj = {
+            id: bId,
+            nodeId: bId,
+            label: `${bNum}栋`,
+            fullName: `${tpl.name} ${bNum}栋`,
+            x: spec.bx,
+            y: spec.by,
+            w: bw,
+            h: bh,
+            compoundId,
+            compoundName: tpl.name,
+            roofColor: tpl.roofColor
+          };
+          buildingsList.push(bObj);
+          return bObj;
+        });
+
+        const connectArm = (gateId, viaNodeId) => {
+          if (viaNodeId) {
+            edges.push([gateId, viaNodeId, 'alley']);
+            edges.push([viaNodeId, midNodeId, 'alley']);
+          } else {
+            edges.push([gateId, midNodeId, 'alley']);
+          }
+        };
+        connectArm(topGate, armNode.top);
+        connectArm(bottomGate, armNode.bottom);
+        connectArm(leftGate, armNode.left);
+        connectArm(rightGate, armNode.right);
+
+        compounds.push({
+          id: compoundId,
+          slug: tpl.slug,
+          name: tpl.name,
+          row,
+          col,
+          rect,
+          groundColor: tpl.groundColor,
+          roofColor: tpl.roofColor,
+          roofTrim: tpl.roofTrim,
+          walled: false,
+          gateSide: null,
+          gateX: null,
+          gateY: null,
+          gateNodeIds: [topGate, bottomGate, leftGate, rightGate],
+          midNodeId,
+          gardenCorner,
+          gardenCenter,
+          hasPond: false,
+          badgePos,
+          buildings: cBuildings
+        });
+      }
+    }
+  }
+
+  // Pick one open compound to feature a shimmering mini-pond
+  if (openCompoundIndices.length > 0) {
+    const pondIdx = openCompoundIndices[randInt(0, openCompoundIndices.length - 1)];
+    compounds[pondIdx].hasPond = true;
+  }
+
+  // 4. Place 6 shuffled shops along North (row 0) & South (row 2) avenues avoiding gates
+  const chosenShops = shuffle(SHOP_TEMPLATES).slice(0, 6);
+  const shops = [];
+  const shopSlots = [
+    { rowIdx: 0, col: 0 },
+    { rowIdx: 0, col: 1 },
+    { rowIdx: 0, col: 2 },
+    { rowIdx: 2, col: 0 },
+    { rowIdx: 2, col: 1 },
+    { rowIdx: 2, col: 2 }
+  ];
+
+  shopSlots.forEach((slot, idx) => {
+    const tpl = chosenShops[idx];
+    const segKey = `h_${slot.rowIdx}_${slot.col}`;
+    const seg = segments.get(segKey);
+    const leftBound = Math.round(Math.max(seg.min + 60, 194));
+    const rightBound = Math.round(Math.min(seg.max - 60, 1006));
+    const gateCoords = seg.entries.filter((e) => !e.isEndpoint).map((e) => e.coord);
+
+    let shopX;
+    if (gateCoords.length === 0) {
+      shopX = randInt(leftBound, rightBound);
+    } else {
+      const gateX = gateCoords[0];
+      const candidates = [];
+      if (gateX - 48 >= leftBound) {
+        candidates.push([leftBound, Math.round(gateX - 48)]);
+      }
+      if (gateX + 48 <= rightBound) {
+        candidates.push([Math.round(gateX + 48), rightBound]);
+      }
+      if (candidates.length === 0) {
+        shopX = gateX - leftBound >= rightBound - gateX ? leftBound : rightBound;
+      } else if (candidates.length === 1) {
+        shopX = randInt(candidates[0][0], candidates[0][1]);
+      } else {
+        const range = candidates[randInt(0, 1)];
+        shopX = randInt(range[0], range[1]);
+      }
+    }
+
+    const nodeId = attachRoadNode(segKey, shopX, tpl.id, 'shop');
+    const finalX = nodesMap.get(nodeId).x;
+    const shopY = slot.rowIdx === 0 ? ys[0] - 64 : ys[2] + 64;
+    shops.push({
+      ...tpl,
+      nodeId,
+      x: finalX,
+      y: shopY,
+      w: 112,
+      h: 52
+    });
+  });
+
+  // 5. Sort each main-road segment and emit contiguous main-road edges
+  for (const seg of segments.values()) {
+    const unique = [];
+    const seen = new Set();
+    for (const entry of seg.entries.sort((a, b) => a.coord - b.coord)) {
+      if (seen.has(entry.nodeId)) continue;
+      seen.add(entry.nodeId);
+      unique.push(entry);
+    }
+    for (let i = 0; i < unique.length - 1; i++) {
+      edges.push([unique[i].nodeId, unique[i + 1].nodeId, 'main']);
+    }
+  }
+
+  // 6. Scatter ~22 decorative trees in the outer greenbelt avoiding shops and roads
+  const trees = [];
+  const treeCandidates = [];
+  // Left & right side greenbelts
+  for (let i = 0; i < 7; i++) {
+    treeCandidates.push({ x: randInt(44, Math.max(54, xs[0] - 58)), y: randInt(58, WORLD_HEIGHT - 58), r: randInt(17, 23) });
+    treeCandidates.push({ x: randInt(Math.min(WORLD_WIDTH - 54, xs[3] + 58), WORLD_WIDTH - 44), y: randInt(58, WORLD_HEIGHT - 58), r: randInt(17, 23) });
+  }
+  // Top & bottom outer margins
+  for (let i = 0; i < 12; i++) {
+    treeCandidates.push({ x: randInt(90, WORLD_WIDTH - 90), y: randInt(32, Math.max(40, ys[0] - 72)), r: randInt(14, 19) });
+    treeCandidates.push({ x: randInt(90, WORLD_WIDTH - 90), y: randInt(Math.min(WORLD_HEIGHT - 40, ys[2] + 72), WORLD_HEIGHT - 32), r: randInt(14, 19) });
+  }
+  for (const cand of treeCandidates) {
+    if (trees.length >= 22) break;
+    const hitsShop = shops.some(
+      (s) => Math.abs(cand.x - s.x) < s.w / 2 + cand.r + 14 && Math.abs(cand.y - s.y) < s.h / 2 + cand.r + 10
+    );
+    const hitsRoad =
+      Math.abs(cand.y - ys[0]) < 36 + cand.r ||
+      Math.abs(cand.y - ys[1]) < 36 + cand.r ||
+      Math.abs(cand.y - ys[2]) < 36 + cand.r ||
+      Math.abs(cand.x - xs[0]) < 36 + cand.r ||
+      Math.abs(cand.x - xs[3]) < 36 + cand.r;
+    const hitsTree = trees.some((t) => euclidean(t, cand) < t.r + cand.r + 18);
+    if (!hitsShop && !hitsRoad && !hitsTree) {
+      trees.push(cand);
+    }
+  }
+
+  const shopsMap = new Map(shops.map((s) => [s.nodeId, s]));
+  const buildingsMap = new Map(buildingsList.map((b) => [b.id, b]));
+  const adjacency = buildAdjacency(nodesMap, edges);
+  const allPairs = precomputeAllPairs(nodes, adjacency);
+
+  return {
+    seed: normalizedSeed,
+    theme,
+    grid: { xs, ys },
+    intersections,
+    crosswalkIntersections,
+    width: WORLD_WIDTH,
+    height: WORLD_HEIGHT,
+    hubNodeId,
+    nodes,
+    nodesMap,
+    edges,
+    adjacency,
+    allPairs,
+    shops,
+    shopsMap,
+    compounds,
+    buildings: buildingsList,
+    buildingsMap,
+    trees
+  };
+}
+
+export const CITY = {};
+export let ALL_PAIRS = null;
+
+export function regenerateCity(seed) {
+  const fresh = createCity(seed);
+  Object.assign(CITY, fresh);
+  ALL_PAIRS = fresh.allPairs;
+  return CITY;
+}
+
+// Generate an initial fresh random city when module loads
+regenerateCity();
 
 export function getShortestPathBetweenNodes(fromNodeId, toNodeId) {
-  const row = ALL_PAIRS.get(fromNodeId);
+  const table = CITY.allPairs;
+  if (!table) return null;
+  const row = table.get(fromNodeId);
   if (!row) return null;
   return row.get(toNodeId) || null;
 }
@@ -463,12 +740,12 @@ export function getShortestPathBetweenNodes(fromNodeId, toNodeId) {
  */
 export function computePathFromRider(riderState, targetNodeId, speedMult = 1) {
   const safeMult = Math.max(0.1, speedMult);
-  const targetNode = NODES_MAP.get(targetNodeId);
+  const targetNode = CITY.nodesMap.get(targetNodeId);
   if (!targetNode) return null;
 
   if (riderState.edgeFrom && riderState.edgeTo && riderState.edgeFrom !== riderState.edgeTo) {
-    const uNode = NODES_MAP.get(riderState.edgeFrom);
-    const vNode = NODES_MAP.get(riderState.edgeTo);
+    const uNode = CITY.nodesMap.get(riderState.edgeFrom);
+    const vNode = CITY.nodesMap.get(riderState.edgeTo);
     if (uNode && vNode) {
       const roadType = riderState.edgeRoadType || 'main';
       const edgeBaseSpeed = BASE_RIDER_SPEED * ROAD_SPEED_MULT[roadType];
@@ -494,7 +771,7 @@ export function computePathFromRider(riderState, targetNodeId, speedMult = 1) {
       const waypoints = [{ x: pos.x, y: pos.y, nodeId: null, roadType }];
       for (let i = 0; i < chosenPath.nodeIds.length; i++) {
         const nid = chosenPath.nodeIds[i];
-        const node = NODES_MAP.get(nid);
+        const node = CITY.nodesMap.get(nid);
         const segRoadType = i === 0 ? roadType : chosenPath.roadTypes[i - 1];
         if (i === 0 && firstDist < 0.5) {
           waypoints[0].nodeId = nid;
@@ -512,12 +789,12 @@ export function computePathFromRider(riderState, targetNodeId, speedMult = 1) {
     }
   }
 
-  const startNodeId = riderState.currentNodeId || 'hub';
+  const startNodeId = riderState.currentNodeId || CITY.hubNodeId;
   const path = getShortestPathBetweenNodes(startNodeId, targetNodeId);
   if (!path) return null;
 
   const waypoints = path.nodeIds.map((nid, idx) => {
-    const node = NODES_MAP.get(nid);
+    const node = CITY.nodesMap.get(nid);
     return {
       x: node.x,
       y: node.y,
@@ -533,20 +810,3 @@ export function computePathFromRider(riderState, targetNodeId, speedMult = 1) {
     waypoints
   };
 }
-
-export const CITY = {
-  width: WORLD_WIDTH,
-  height: WORLD_HEIGHT,
-  hubNodeId: 'hub',
-  nodes: NODES_LIST,
-  nodesMap: NODES_MAP,
-  edges: EDGES_LIST,
-  adjacency: ADJACENCY,
-  shops: SHOPS,
-  shopsMap: SHOPS_MAP,
-  compounds: COMPOUNDS,
-  buildings: BUILDINGS_LIST,
-  buildingsMap: BUILDINGS_MAP,
-  park: PARK,
-  trees: DECOR_TREES
-};

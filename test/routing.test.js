@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import {
   CITY,
+  createCity,
+  regenerateCity,
   getShortestPathBetweenNodes,
   computePathFromRider
 } from '../public/js/city.js';
@@ -40,75 +42,222 @@ function assertPrecedence(plan, orders) {
   }
 }
 
-test('City graph connects hub, all 6 shops, and all 15 residential buildings', () => {
-  assert.equal(CITY.shops.length, 6);
-  assert.equal(CITY.buildings.length, 15);
-
-  const targets = [
-    CITY.hubNodeId,
-    ...CITY.shops.map((s) => s.nodeId),
-    ...CITY.buildings.map((b) => b.nodeId)
-  ];
-
-  for (const u of targets) {
-    for (const v of targets) {
-      const path = getShortestPathBetweenNodes(u, v);
-      assert.ok(path !== null, `Missing path from ${u} to ${v}`);
-      assert.ok(Number.isFinite(path.time) && path.time >= 0);
-      assert.equal(path.nodeIds[0], u);
-      assert.equal(path.nodeIds[path.nodeIds.length - 1], v);
+function isReachableIgnoringEdge(adjacency, startId, targetId, blockedU, blockedV) {
+  const seen = new Set([startId]);
+  const queue = [startId];
+  while (queue.length > 0) {
+    const cur = queue.shift();
+    if (cur === targetId) return true;
+    for (const edge of adjacency.get(cur) || []) {
+      const blocked =
+        (cur === blockedU && edge.to === blockedV) ||
+        (cur === blockedV && edge.to === blockedU);
+      if (blocked || seen.has(edge.to)) continue;
+      seen.add(edge.to);
+      queue.push(edge.to);
     }
   }
+  return false;
+}
+
+function boxesOverlap(a, b, pad = 0) {
+  return (
+    a.left - pad < b.right &&
+    a.right + pad > b.left &&
+    a.top - pad < b.bottom &&
+    a.bottom + pad > b.top
+  );
+}
+
+test('Procedural cities enforce 3 walled + 3 open split, single-gate vs 4-way topology, connectivity, and zero overlaps across 10 seeds', () => {
+  const signatures = new Set();
+
+  for (let seed = 1; seed <= 10; seed++) {
+    const city = createCity(seed);
+    assert.equal(city.shops.length, 6);
+    assert.equal(city.compounds.length, 6);
+    assert.equal(city.buildings.length, 18);
+
+    const walled = city.compounds.filter((c) => c.walled);
+    const open = city.compounds.filter((c) => !c.walled);
+    assert.equal(walled.length, 3, `Seed ${seed} must have 3 walled compounds`);
+    assert.equal(open.length, 3, `Seed ${seed} must have 3 open compounds`);
+
+    const sig = JSON.stringify({
+      xs: city.grid.xs,
+      ys: city.grid.ys,
+      compounds: city.compounds.map((c) => [c.name, c.walled, c.gateSide]),
+      shops: city.shops.map((s) => [s.id, s.x, s.y])
+    });
+    signatures.add(sig);
+
+    // Full all-pairs connectivity between hub, all 6 shops, and all 18 buildings
+    const targets = [
+      city.hubNodeId,
+      ...city.shops.map((s) => s.nodeId),
+      ...city.buildings.map((b) => b.nodeId)
+    ];
+    for (const u of targets) {
+      const row = city.allPairs.get(u);
+      assert.ok(row, `Missing allPairs row for ${u}`);
+      for (const v of targets) {
+        const path = row.get(v);
+        assert.ok(path !== null, `Seed ${seed}: missing path from ${u} to ${v}`);
+        assert.ok(Number.isFinite(path.time) && path.time >= 0);
+        assert.equal(path.nodeIds[0], u);
+        assert.equal(path.nodeIds[path.nodeIds.length - 1], v);
+      }
+    }
+
+    // Walled single-gate invariant: removing the sole entrance edge disconnects all 3 buildings
+    for (const c of walled) {
+      assert.equal(c.gateNodeIds.length, 1, `Walled compound ${c.name} must have 1 gate`);
+      const gateId = c.gateNodeIds[0];
+      for (const b of c.buildings) {
+        assert.equal(
+          isReachableIgnoringEdge(city.adjacency, city.hubNodeId, b.nodeId, gateId, c.midNodeId),
+          false,
+          `Seed ${seed}: walled ${c.name} building ${b.label} stayed reachable after closing gate`
+        );
+      }
+    }
+
+    // Open 4-way invariant: removing any single entrance edge still keeps all 3 buildings reachable
+    for (const c of open) {
+      assert.equal(c.gateNodeIds.length, 4, `Open compound ${c.name} must have 4 open passages`);
+      for (const gateId of c.gateNodeIds) {
+        const neighbor = city.adjacency.get(gateId).find((e) => e.roadType === 'alley');
+        assert.ok(neighbor, `Open compound ${c.name} gate ${gateId} missing alley edge`);
+        for (const b of c.buildings) {
+          assert.equal(
+            isReachableIgnoringEdge(city.adjacency, city.hubNodeId, b.nodeId, gateId, neighbor.to),
+            true,
+            `Seed ${seed}: open ${c.name} building ${b.label} lost connectivity when closing 1 of 4 sides`
+          );
+        }
+      }
+    }
+
+    // Zero overlap: buildings inside compound rect, non-overlapping buildings, shops outside compounds & apart
+    const shopBoxes = city.shops.map((s) => ({
+      id: s.id,
+      left: s.x - s.w / 2,
+      right: s.x + s.w / 2,
+      top: s.y - s.h / 2,
+      bottom: s.y + s.h / 2
+    }));
+
+    for (const c of city.compounds) {
+      const cBox = {
+        left: c.rect.x,
+        right: c.rect.x + c.rect.w,
+        top: c.rect.y,
+        bottom: c.rect.y + c.rect.h
+      };
+      const bBoxes = c.buildings.map((b) => ({
+        id: b.id,
+        left: b.x - b.w / 2,
+        right: b.x + b.w / 2,
+        top: b.y - b.h / 2,
+        bottom: b.y + b.h / 2
+      }));
+
+      for (const bb of bBoxes) {
+        assert.ok(bb.left >= cBox.left + 2, `Seed ${seed}: ${bb.id} clips left wall of ${c.name}`);
+        assert.ok(bb.right <= cBox.right - 2, `Seed ${seed}: ${bb.id} clips right wall of ${c.name}`);
+        assert.ok(bb.top >= cBox.top + 2, `Seed ${seed}: ${bb.id} clips top wall of ${c.name}`);
+        assert.ok(bb.bottom <= cBox.bottom - 2, `Seed ${seed}: ${bb.id} clips bottom wall of ${c.name}`);
+      }
+      for (let i = 0; i < bBoxes.length; i++) {
+        for (let j = i + 1; j < bBoxes.length; j++) {
+          assert.equal(
+            boxesOverlap(bBoxes[i], bBoxes[j], 2),
+            false,
+            `Seed ${seed}: ${bBoxes[i].id} overlaps ${bBoxes[j].id}`
+          );
+        }
+      }
+      for (const sb of shopBoxes) {
+        assert.equal(
+          boxesOverlap(sb, cBox, 0),
+          false,
+          `Seed ${seed}: shop ${sb.id} overlaps compound ${c.name}`
+        );
+      }
+    }
+
+    for (let i = 0; i < shopBoxes.length; i++) {
+      for (let j = i + 1; j < shopBoxes.length; j++) {
+        assert.equal(
+          boxesOverlap(shopBoxes[i], shopBoxes[j], 1),
+          false,
+          `Seed ${seed}: shop ${shopBoxes[i].id} overlaps ${shopBoxes[j].id}`
+        );
+      }
+    }
+  }
+
+  assert.ok(signatures.size >= 10, 'Each distinct seed should generate a distinct city layout');
 });
 
 test('Mid-edge computePathFromRider starts continuously at rider position without teleporting', () => {
-  // Place rider halfway along Mid Ave between r_mcw (445,415) and hub (600,415)
+  regenerateCity(42);
+  const hub = CITY.nodesMap.get(CITY.hubNodeId);
+  const mainEdge = CITY.adjacency.get(CITY.hubNodeId).find((e) => e.roadType === 'main');
+  assert.ok(mainEdge);
+  const neighbor = CITY.nodesMap.get(mainEdge.to);
+  const midX = (hub.x + neighbor.x) / 2;
+  const midY = (hub.y + neighbor.y) / 2;
+
   const rider = {
-    x: 522.5,
-    y: 415,
+    x: midX,
+    y: midY,
     currentNodeId: null,
-    edgeFrom: 'r_mcw',
-    edgeTo: 'hub',
+    edgeFrom: mainEdge.to,
+    edgeTo: CITY.hubNodeId,
     edgeRoadType: 'main'
   };
 
-  const path = computePathFromRider(rider, 'shop_burger', 1);
+  const targetShop = CITY.shops[0];
+  const path = computePathFromRider(rider, targetShop.nodeId, 1);
   assert.ok(path);
-  assert.equal(path.waypoints[0].x, 522.5);
-  assert.equal(path.waypoints[0].y, 415);
-  assert.equal(path.waypoints[path.waypoints.length - 1].nodeId, 'shop_burger');
-  assert.ok(path.travelTime > 0 && path.distance > 200);
+  assert.equal(path.waypoints[0].x, midX);
+  assert.equal(path.waypoints[0].y, midY);
+  assert.equal(path.waypoints[path.waypoints.length - 1].nodeId, targetShop.nodeId);
+  assert.ok(path.travelTime > 0 && path.distance > 0);
 });
 
 test('All three routing strategies strictly honor pickup-before-dropoff precedence', () => {
-  const rider = { x: 600, y: 415, currentNodeId: 'hub', edgeFrom: null, edgeTo: null };
+  regenerateCity(42);
+  const hub = CITY.nodesMap.get(CITY.hubNodeId);
+  const rider = { x: hub.x, y: hub.y, currentNodeId: CITY.hubNodeId, edgeFrom: null, edgeTo: null };
   const orders = [
     {
       id: 'o1',
-      shopNodeId: 'shop_tea',
-      shopName: '波波奶茶',
-      destNodeId: 'b_jin_2',
-      destName: '锦绣城 2栋',
+      shopNodeId: CITY.shops[0].nodeId,
+      shopName: CITY.shops[0].name,
+      destNodeId: CITY.buildings[0].nodeId,
+      destName: CITY.buildings[0].fullName,
       status: 'to_pickup',
       timeLeft: 45,
       color: '#ef476f'
     },
     {
       id: 'o2',
-      shopNodeId: 'shop_ramen',
-      shopName: '一碗拉面',
-      destNodeId: 'b_star_1',
-      destName: '星海湾 1栋',
+      shopNodeId: CITY.shops[2].nodeId,
+      shopName: CITY.shops[2].name,
+      destNodeId: CITY.buildings[7].nodeId,
+      destName: CITY.buildings[7].fullName,
       status: 'picked_up',
       timeLeft: 25,
       color: '#118ab2'
     },
     {
       id: 'o3',
-      shopNodeId: 'shop_chicken',
-      shopName: '脆皮炸鸡',
-      destNodeId: 'b_wu_3',
-      destName: '梧桐阁 3栋',
+      shopNodeId: CITY.shops[5].nodeId,
+      shopName: CITY.shops[5].name,
+      destNodeId: CITY.buildings[14].nodeId,
+      destName: CITY.buildings[14].fullName,
       status: 'to_pickup',
       timeLeft: 30,
       color: '#ff9f1c'
@@ -118,55 +267,57 @@ test('All three routing strategies strictly honor pickup-before-dropoff preceden
   for (const strategy of ['greedy', 'optimal', 'urgent']) {
     const plan = planRoute(rider, orders, strategy, 1);
     assertPrecedence(plan, orders);
-    assert.equal(plan.stops.length, 5); // o2 already picked up -> 1 stop; o1 & o3 -> 2 each
+    assert.equal(plan.stops.length, 5);
     assert.ok(plan.totalTime > 0);
   }
 });
 
-test('Optimal strategy achieves <= greedy travel time across scenarios and strictly beats greedy on backtrack', () => {
-  // Construct a classic greedy trap:
-  // Rider sits at r_ncw (445,135).
-  // Order A (already picked up): dest = b_gui_1 (far east)
-  // Order B (unpicked): pickup = shop_tea (west, very close), dest = b_jin_3 (far east)
-  // Order C (picked up): dest = b_wu_1 (mid-south)
-  const cases = [
-    {
-      rider: { x: 445, y: 135, currentNodeId: 'r_ncw', edgeFrom: null, edgeTo: null },
-      orders: [
-        { id: 'a', shopNodeId: 'shop_burger', shopName: '汉堡', destNodeId: 'b_gui_2', destName: '桂花里2栋', status: 'picked_up', timeLeft: 60, color: '#111' },
-        { id: 'b', shopNodeId: 'shop_tea', shopName: '奶茶', destNodeId: 'b_jin_3', destName: '锦绣城3栋', status: 'to_pickup', timeLeft: 60, color: '#222' },
-        { id: 'c', shopNodeId: 'shop_bbq', shopName: '烧烤', destNodeId: 'b_wu_1', destName: '梧桐阁1栋', status: 'to_pickup', timeLeft: 60, color: '#333' }
-      ]
-    },
-    {
-      rider: { x: 600, y: 415, currentNodeId: 'hub', edgeFrom: null, edgeTo: null },
-      orders: [
-        { id: 'x', shopNodeId: 'shop_burger', shopName: '汉堡', destNodeId: 'b_star_1', destName: '星海湾1栋', status: 'to_pickup', timeLeft: 50, color: '#111' },
-        { id: 'y', shopNodeId: 'shop_fruit', shopName: '果切', destNodeId: 'b_sun_3', destName: '阳光苑3栋', status: 'to_pickup', timeLeft: 50, color: '#222' },
-        { id: 'z', shopNodeId: 'shop_ramen', shopName: '拉面', destNodeId: 'b_wu_2', destName: '梧桐阁2栋', status: 'picked_up', timeLeft: 50, color: '#333' }
-      ]
-    }
-  ];
-
+test('Optimal strategy achieves <= greedy travel time across randomized scenarios and strictly beats greedy on backtrack', () => {
   let foundStrictWin = false;
-  for (const tc of cases) {
-    const greedy = planRoute(tc.rider, tc.orders, 'greedy', 1);
-    const optimal = planRoute(tc.rider, tc.orders, 'optimal', 1);
-    assert.ok(optimal.totalTime <= greedy.totalTime + 1e-6);
-    if (optimal.totalTime < greedy.totalTime - 0.1) {
-      foundStrictWin = true;
+  for (let seed = 1; seed <= 12; seed++) {
+    regenerateCity(seed);
+    const hub = CITY.nodesMap.get(CITY.hubNodeId);
+    const rider = { x: hub.x, y: hub.y, currentNodeId: CITY.hubNodeId, edgeFrom: null, edgeTo: null };
+    for (let k = 0; k < 4; k++) {
+      const s0 = CITY.shops[(seed + k) % 6];
+      const s1 = CITY.shops[(seed + k + 2) % 6];
+      const s2 = CITY.shops[(seed + k + 4) % 6];
+      const b0 = CITY.buildings[(seed * 3 + k) % 18];
+      const b1 = CITY.buildings[(seed * 3 + k + 6) % 18];
+      const b2 = CITY.buildings[(seed * 3 + k + 12) % 18];
+      const orders = [
+        { id: 'a', shopNodeId: s0.nodeId, shopName: s0.name, destNodeId: b0.nodeId, destName: b0.fullName, status: 'picked_up', timeLeft: 60, color: '#111' },
+        { id: 'b', shopNodeId: s1.nodeId, shopName: s1.name, destNodeId: b1.nodeId, destName: b1.fullName, status: 'to_pickup', timeLeft: 60, color: '#222' },
+        { id: 'c', shopNodeId: s2.nodeId, shopName: s2.name, destNodeId: b2.nodeId, destName: b2.fullName, status: 'to_pickup', timeLeft: 60, color: '#333' }
+      ];
+      const greedy = planRoute(rider, orders, 'greedy', 1);
+      const optimal = planRoute(rider, orders, 'optimal', 1);
+      assert.ok(optimal.totalTime <= greedy.totalTime + 1e-6);
+      if (optimal.totalTime < greedy.totalTime - 0.1) {
+        foundStrictWin = true;
+      }
     }
   }
-  assert.ok(foundStrictWin, 'Expected at least one case where optimal strictly beats greedy');
+  assert.ok(foundStrictWin, 'Expected at least one scenario where optimal strictly beats greedy');
 });
 
 test('Urgent strategy minimizes lateness compared to greedy on tight-deadline orders', () => {
-  const rider = { x: 600, y: 415, currentNodeId: 'hub', edgeFrom: null, edgeTo: null };
+  regenerateCity(42);
+  const hub = CITY.nodesMap.get(CITY.hubNodeId);
+  const rider = { x: hub.x, y: hub.y, currentNodeId: CITY.hubNodeId, edgeFrom: null, edgeTo: null };
+  const sortedByDist = CITY.buildings
+    .slice()
+    .sort(
+      (a, b) =>
+        getShortestPathBetweenNodes(CITY.hubNodeId, a.nodeId).time -
+        getShortestPathBetweenNodes(CITY.hubNodeId, b.nodeId).time
+    );
+  const closeB = sortedByDist[0];
+  const farB = sortedByDist[sortedByDist.length - 1];
+
   const orders = [
-    // Close stop, generous deadline
-    { id: 'relaxed', shopNodeId: 'shop_fruit', shopName: '果切', destNodeId: 'b_wu_1', destName: '梧桐阁1栋', status: 'picked_up', timeLeft: 90, color: '#111' },
-    // Slightly farther stop, VERY tight deadline
-    { id: 'urgent', shopNodeId: 'shop_tea', shopName: '奶茶', destNodeId: 'b_gui_2', destName: '桂花里2栋', status: 'picked_up', timeLeft: 8, color: '#222' }
+    { id: 'relaxed', shopNodeId: CITY.shops[0].nodeId, shopName: CITY.shops[0].name, destNodeId: closeB.nodeId, destName: closeB.fullName, status: 'picked_up', timeLeft: 90, color: '#111' },
+    { id: 'urgent', shopNodeId: CITY.shops[1].nodeId, shopName: CITY.shops[1].name, destNodeId: farB.nodeId, destName: farB.fullName, status: 'picked_up', timeLeft: 6, color: '#222' }
   ];
 
   const greedy = planRoute(rider, orders, 'greedy', 1);
@@ -180,14 +331,19 @@ test('Urgent strategy minimizes lateness compared to greedy on tight-deadline or
 });
 
 test('evaluateOfferPreview classifies synergy and reports added travel time', () => {
-  const rider = { x: 600, y: 415, currentNodeId: 'hub', edgeFrom: null, edgeTo: null };
+  regenerateCity(42);
+  const hub = CITY.nodesMap.get(CITY.hubNodeId);
+  const rider = { x: hub.x, y: hub.y, currentNodeId: CITY.hubNodeId, edgeFrom: null, edgeTo: null };
+  const shop = CITY.shops[0];
+  const compound = CITY.compounds[0];
+
   const active = [
     {
       id: 'cur1',
-      shopNodeId: 'shop_fruit',
-      shopName: '鲜果切铺',
-      destNodeId: 'b_wu_3',
-      destName: '梧桐阁 3栋',
+      shopNodeId: shop.nodeId,
+      shopName: shop.name,
+      destNodeId: compound.buildings[0].nodeId,
+      destName: compound.buildings[0].fullName,
       status: 'to_pickup',
       timeLeft: 45,
       color: '#10b981'
@@ -196,10 +352,10 @@ test('evaluateOfferPreview classifies synergy and reports added travel time', ()
 
   const onTheWayOffer = {
     id: 'cand_good',
-    shopNodeId: 'shop_fruit',
-    shopName: '鲜果切铺',
-    destNodeId: 'b_wu_2',
-    destName: '梧桐阁 2栋',
+    shopNodeId: shop.nodeId,
+    shopName: shop.name,
+    destNodeId: compound.buildings[1].nodeId,
+    destName: compound.buildings[1].fullName,
     deliveryLimit: 40,
     color: '#0ea5e9'
   };
@@ -213,16 +369,20 @@ test('evaluateOfferPreview classifies synergy and reports added travel time', ()
   assert.equal(firstOrderPv.synergyTag, '首单直达');
 });
 
-test('computePreviewRouteDiff handles standalone, append, branch, fully_covered, and reroute modes', () => {
-  const rider = { x: 600, y: 415, currentNodeId: 'hub', edgeFrom: null, edgeTo: null };
+test('computePreviewRouteDiff handles standalone, append, branch, fully_covered, and reroute modes on procedural city', () => {
+  regenerateCity(42);
+  const hub = CITY.nodesMap.get(CITY.hubNodeId);
+  const rider = { x: hub.x, y: hub.y, currentNodeId: CITY.hubNodeId, edgeFrom: null, edgeTo: null };
 
-  // 1. standalone (no active orders)
+  // 1. standalone
+  const sampleShop = CITY.shops[2];
+  const sampleBuilding = CITY.buildings[10];
   const standaloneOffer = {
     id: 'cand_solo',
-    shopNodeId: 'shop_ramen',
-    shopName: '一碗拉面',
-    destNodeId: 'b_jin_2',
-    destName: '锦绣城 2栋',
+    shopNodeId: sampleShop.nodeId,
+    shopName: sampleShop.name,
+    destNodeId: sampleBuilding.nodeId,
+    destName: sampleBuilding.fullName,
     deliveryLimit: 45,
     color: '#0ea5e9'
   };
@@ -232,110 +392,85 @@ test('computePreviewRouteDiff handles standalone, append, branch, fully_covered,
   assert.deepEqual(pvStandalone.routeDiff.extensionWaypoints, pvStandalone.previewPlan.waypoints);
   assert.equal(pvStandalone.routeDiff.activeKeptWaypoints.length, 0);
 
-  // 2. append (pure tail extension from last active stop b_wu_1, NOT from rider)
-  const activeClose = [
-    {
-      id: 'act_close',
-      shopNodeId: 'shop_fruit',
-      shopName: '鲜果切铺',
-      destNodeId: 'b_wu_1',
-      destName: '梧桐阁 1栋',
-      status: 'picked_up',
-      timeLeft: 40,
-      color: '#10b981'
-    }
-  ];
-  const pvAppend = evaluateOfferPreview(rider, activeClose, standaloneOffer, 'greedy', 1);
-  assert.equal(pvAppend.routeDiff.mode, 'append');
-  assert.equal(pvAppend.routeDiff.startsFromRider, false);
-  assert.equal(pvAppend.routeDiff.extensionWaypoints[0].nodeId, 'b_wu_1');
-  assert.equal(pvAppend.routeDiff.junctionPoint.nodeId, 'b_wu_1');
-  assert.equal(pvAppend.routeDiff.activeReplacedWaypoints.length, 0);
-
-  // 3. branch (shared prefix from rider up to r_guihua_gate, then forks before b_gui_1)
-  const activeGui = [
-    {
-      id: 'act_gui',
-      shopNodeId: 'shop_burger',
-      shopName: '阿强汉堡',
-      destNodeId: 'b_gui_1',
-      destName: '桂花里 1栋',
-      status: 'picked_up',
-      timeLeft: 60,
-      color: '#10b981'
-    }
-  ];
-  const pvBranch = evaluateOfferPreview(rider, activeGui, standaloneOffer, 'greedy', 1);
-  assert.equal(pvBranch.routeDiff.mode, 'branch');
-  assert.equal(pvBranch.routeDiff.startsFromRider, false);
-  assert.ok(pvBranch.routeDiff.sharedPrefixIndex > 0);
-  assert.deepEqual(pvBranch.routeDiff.extensionWaypoints[0], pvBranch.routeDiff.junctionPoint);
-  assert.deepEqual(
-    pvBranch.routeDiff.activeKeptWaypoints[pvBranch.routeDiff.activeKeptWaypoints.length - 1],
-    pvBranch.routeDiff.junctionPoint
-  );
-  assert.deepEqual(
-    pvBranch.routeDiff.activeReplacedWaypoints[0],
-    pvBranch.routeDiff.junctionPoint
-  );
-
-  // 4. fully_covered (exact same shop & destination as active order)
+  // 2. fully_covered
   const activeSame = [
     {
       id: 'act_same',
-      shopNodeId: 'shop_tea',
-      shopName: '波波奶茶',
-      destNodeId: 'b_sun_1',
-      destName: '阳光苑 1栋',
+      shopNodeId: sampleShop.nodeId,
+      shopName: sampleShop.name,
+      destNodeId: sampleBuilding.nodeId,
+      destName: sampleBuilding.fullName,
       status: 'to_pickup',
       timeLeft: 50,
       color: '#ef476f'
     }
   ];
-  const sameOffer = {
-    id: 'cand_same',
-    shopNodeId: 'shop_tea',
-    shopName: '波波奶茶',
-    destNodeId: 'b_sun_1',
-    destName: '阳光苑 1栋',
-    deliveryLimit: 50,
-    color: '#118ab2'
-  };
-  const pvCovered = evaluateOfferPreview(rider, activeSame, sameOffer, 'greedy', 1);
+  const pvCovered = evaluateOfferPreview(rider, activeSame, standaloneOffer, 'greedy', 1);
   assert.equal(pvCovered.routeDiff.mode, 'fully_covered');
   assert.equal(pvCovered.routeDiff.extensionWaypoints.length, 0);
   assert.equal(pvCovered.routeDiff.activeReplacedWaypoints.length, 0);
 
-  // 5. reroute (immediate divergence at hub toward closer opposite-side stop)
-  const activeWest = [
-    {
-      id: 'act_west',
-      shopNodeId: 'shop_tea',
-      shopName: '波波奶茶',
-      destNodeId: 'b_star_1',
-      destName: '星海湾 1栋',
-      status: 'to_pickup',
-      timeLeft: 60,
-      color: '#ef476f'
-    }
-  ];
-  const eastOffer = {
-    id: 'cand_east',
-    shopNodeId: 'shop_chicken',
-    shopName: '脆皮炸鸡',
-    destNodeId: 'b_jin_2',
-    destName: '锦绣城 2栋',
-    deliveryLimit: 50,
-    color: '#f59e0b'
-  };
-  const pvReroute = evaluateOfferPreview(rider, activeWest, eastOffer, 'greedy', 1);
-  assert.equal(pvReroute.routeDiff.mode, 'reroute');
-  assert.equal(pvReroute.routeDiff.startsFromRider, true);
-  assert.equal(pvReroute.routeDiff.activeKeptWaypoints.length, 0);
-  assert.ok(pvReroute.routeDiff.activeReplacedWaypoints.length >= 2);
+  // 3. Find genuine append, branch, and reroute cases across generated city combinations
+  let foundAppend = null;
+  let foundBranch = null;
+  let foundReroute = null;
 
-  // Edge guard: empty preview waypoints
-  const emptyDiff = computePreviewRouteDiff(pvAppend.currentPlan.waypoints, []);
+  for (const actB of CITY.buildings) {
+    const activeOrder = [
+      {
+        id: 'act_dyn',
+        shopNodeId: CITY.shops[0].nodeId,
+        shopName: CITY.shops[0].name,
+        destNodeId: actB.nodeId,
+        destName: actB.fullName,
+        status: 'picked_up',
+        timeLeft: 60,
+        color: '#10b981'
+      }
+    ];
+    for (const sh of CITY.shops) {
+      const offer = {
+        id: 'cand_dyn',
+        shopNodeId: sh.nodeId,
+        shopName: sh.name,
+        destNodeId: CITY.buildings[0].nodeId,
+        destName: CITY.buildings[0].fullName,
+        deliveryLimit: 50,
+        color: '#f59e0b'
+      };
+      const pv = evaluateOfferPreview(rider, activeOrder, offer, 'greedy', 1);
+      if (!foundAppend && pv.routeDiff.mode === 'append') foundAppend = { pv, actB };
+      if (!foundBranch && pv.routeDiff.mode === 'branch') foundBranch = pv;
+      if (!foundReroute && pv.routeDiff.mode === 'reroute') foundReroute = pv;
+      if (foundAppend && foundBranch && foundReroute) break;
+    }
+    if (foundAppend && foundBranch && foundReroute) break;
+  }
+
+  assert.ok(foundAppend, 'Expected an append preview case');
+  assert.equal(foundAppend.pv.routeDiff.startsFromRider, false);
+  assert.equal(foundAppend.pv.routeDiff.extensionWaypoints[0].nodeId, foundAppend.actB.nodeId);
+  assert.equal(foundAppend.pv.routeDiff.activeReplacedWaypoints.length, 0);
+
+  assert.ok(foundBranch, 'Expected a branch preview case');
+  assert.equal(foundBranch.routeDiff.startsFromRider, false);
+  assert.ok(foundBranch.routeDiff.sharedPrefixIndex > 0);
+  assert.deepEqual(foundBranch.routeDiff.extensionWaypoints[0], foundBranch.routeDiff.junctionPoint);
+  assert.deepEqual(
+    foundBranch.routeDiff.activeKeptWaypoints[foundBranch.routeDiff.activeKeptWaypoints.length - 1],
+    foundBranch.routeDiff.junctionPoint
+  );
+  assert.deepEqual(
+    foundBranch.routeDiff.activeReplacedWaypoints[0],
+    foundBranch.routeDiff.junctionPoint
+  );
+
+  assert.ok(foundReroute, 'Expected a reroute preview case');
+  assert.equal(foundReroute.routeDiff.startsFromRider, true);
+  assert.equal(foundReroute.routeDiff.activeKeptWaypoints.length, 0);
+  assert.ok(foundReroute.routeDiff.activeReplacedWaypoints.length >= 2);
+
+  const emptyDiff = computePreviewRouteDiff(foundAppend.pv.currentPlan.waypoints, []);
   assert.equal(emptyDiff.mode, 'empty');
   assert.equal(emptyDiff.extensionWaypoints.length, 0);
 });

@@ -4,7 +4,7 @@
  * so live countdown updates never drop user click events!
  */
 
-import { CITY, ROAD_SPEED_MULT, BASE_RIDER_SPEED } from './city.js';
+import { CITY, ROAD_SPEED_MULT, BASE_RIDER_SPEED, regenerateCity } from './city.js';
 import { planRoute, evaluateOfferPreview } from './routing.js';
 import { SoundEffects } from './audio.js';
 import { CityRenderer } from './renderer.js';
@@ -51,7 +51,10 @@ export class RiderRushGame {
     this.startLoop();
   }
 
-  resetState(nextMode = 'playing') {
+  resetState(nextMode = 'playing', { newCity = false } = {}) {
+    if (newCity) {
+      regenerateCity();
+    }
     this.roundToken += 1;
     const myRoundToken = this.roundToken;
     this.autoPausedForBoard = false;
@@ -149,23 +152,30 @@ export class RiderRushGame {
   bindEvents() {
     this.dom.btnStart.addEventListener('click', () => {
       this.audio.ensureContext();
-      this.resetState('playing');
-      this.addToast(CITY.nodesMap.get('hub').x, CITY.nodesMap.get('hub').y - 28, '午高峰开跑！', '#ffd166');
+      this.resetState('playing', { newCity: false });
+      const hub = CITY.nodesMap.get(CITY.hubNodeId);
+      this.addToast(hub.x, hub.y - 28, '午高峰开跑！', '#ffd166');
     });
 
     this.dom.btnPlayAgain.addEventListener('click', () => {
       this.audio.ensureContext();
-      this.resetState('playing');
+      this.resetState('playing', { newCity: true });
+      const hub = CITY.nodesMap.get(CITY.hubNodeId);
+      this.addToast(hub.x, hub.y - 28, '🗺️ 新城市开跑！', '#ffd166');
     });
 
     this.dom.btnRestart.addEventListener('click', () => {
       this.audio.ensureContext();
-      this.resetState('playing');
+      this.resetState('playing', { newCity: true });
+      const hub = CITY.nodesMap.get(CITY.hubNodeId);
+      this.addToast(hub.x, hub.y - 28, '🗺️ 新城市开跑！', '#ffd166');
     });
 
     this.dom.btnPauseRestart.addEventListener('click', () => {
       this.audio.ensureContext();
-      this.resetState('playing');
+      this.resetState('playing', { newCity: true });
+      const hub = CITY.nodesMap.get(CITY.hubNodeId);
+      this.addToast(hub.x, hub.y - 28, '🗺️ 新城市开跑！', '#ffd166');
     });
 
     this.dom.btnPause.addEventListener('click', () => this.togglePause());

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Noto+Sans+SC:wght@500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body>
   <div id="app" class="app-shell">
@@ -98,9 +98,10 @@
 
         <!-- Map Route Legend -->
         <div class="map-legend" aria-hidden="true">
-          <span class="legend-item"><i class="legend-line solid"></i>正在跑（绿实线）</span>
-          <span class="legend-item"><i class="legend-line dashed"></i>延长线（玫红虚线）</span>
-          <span class="legend-item"><i class="legend-road alley"></i>小区慢行</span>
+          <span class="legend-item"><i class="legend-line solid"></i>正在跑</span>
+          <span class="legend-item"><i class="legend-line dashed"></i>延长线</span>
+          <span class="legend-item"><i class="legend-wall"></i>围墙单口</span>
+          <span class="legend-item"><i class="legend-open"></i>开放穿行</span>
         </div>
 
         <!-- Turbo Boost Active Skill Button -->
@@ -178,7 +179,7 @@
             <span class="rule-num">2</span>
             <div>
               <strong>最多背 3 单</strong>
-              <p>大路飞驰、小区石板路慢行，同小区或沿途顺手拼单最赚！</p>
+              <p>每局随机生成新小城：一半围墙小区单门进出，一半开放小区四向穿行，看准门位拼单最赚！</p>
             </div>
           </div>
           <div class="rule-item">
@@ -303,6 +304,6 @@
     </div>
   </div>
 
-  <script type="module" src="/js/main.js?v=6"></script>
+  <script type="module" src="/js/main.js?v=7"></script>
 </body>
 </html>
