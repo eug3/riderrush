@@ -59,8 +59,12 @@ export class CityRenderer {
     }
 
     this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const scaleX = width / WORLD_WIDTH;
-    const scaleY = height / WORLD_HEIGHT;
+    const cropX = width <= 860 ? 70 : 0;
+    const cropY = width <= 860 ? 16 : 0;
+    const viewW = WORLD_WIDTH - cropX * 2;
+    const viewH = WORLD_HEIGHT - cropY * 2;
+    const scaleX = width / viewW;
+    const scaleY = height / viewH;
     this.scale = Math.min(scaleX, scaleY);
     this.offsetX = (width - WORLD_WIDTH * this.scale) / 2;
     this.offsetY = (height - WORLD_HEIGHT * this.scale) / 2;
@@ -909,7 +913,12 @@ export class CityRenderer {
         const isSelected = offer.id === state.selectedOfferId;
         const radius = isSelected ? 19 : 16;
 
-        this.bubbleHitboxes.push({ offerId: offer.id, x: bx, y: by, r: radius + 6 });
+        this.bubbleHitboxes.push({
+          offerId: offer.id,
+          x: bx,
+          y: by,
+          r: radius + (this.scale < 0.55 ? 14 : 6)
+        });
 
         ctx.save();
         // Pointer stem

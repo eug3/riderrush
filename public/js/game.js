@@ -175,6 +175,13 @@ export class RiderRushGame {
     });
 
     this.dom.btnTurbo.addEventListener('click', () => this.activateTurbo());
+    if (this.dom.btnMobileAccept) {
+      this.dom.btnMobileAccept.addEventListener('click', () => {
+        if (this.state.selectedOfferId && this.state.activeOrders.length < MAX_BAG_SIZE) {
+          this.acceptOffer(this.state.selectedOfferId);
+        }
+      });
+    }
 
     this.dom.btnLeaderboard.addEventListener('click', () => this.openLeaderboard());
     this.dom.btnStartLeaderboard.addEventListener('click', () => this.openLeaderboard());
@@ -285,6 +292,16 @@ export class RiderRushGame {
     this.dom.pauseOverlay.classList.toggle('is-hidden', !(this.state.mode === 'playing' && this.state.paused));
   }
 
+  haptic(ms = 12) {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(ms);
+      }
+    } catch {
+      // Ignore unsupported browsers
+    }
+  }
+
   activateTurbo() {
     if (this.state.mode !== 'playing' || this.state.paused) return;
     if (this.state.turboActive || this.state.turboCooldown > 0) return;
@@ -293,6 +310,7 @@ export class RiderRushGame {
     this.state.turboRemaining = TURBO_DURATION;
     this.state.turboCooldown = TURBO_COOLDOWN;
     this.audio.playTurbo();
+    this.haptic(24);
     this.addToast(this.state.rider.x, this.state.rider.y - 34, '⚡ 氮气冲刺！', '#fde047');
     this.recomputePlans();
     this.renderTurboButton();
@@ -326,6 +344,7 @@ export class RiderRushGame {
 
     this.state.activeOrders.push(order);
     this.audio.playAccept();
+    this.haptic(12);
     this.addToast(this.state.rider.x, this.state.rider.y - 26, `已接单：${order.shopName}`, '#ffffff');
 
     if (this.state.rider.currentNodeId === order.shopNodeId) {
@@ -638,6 +657,7 @@ export class RiderRushGame {
       if (ord.status === 'to_pickup' && ord.shopNodeId === nodeId) {
         ord.status = 'picked_up';
         this.audio.playPickup();
+        this.haptic(10);
         const n = CITY.nodesMap.get(nodeId);
         this.addToast(n.x, n.y - 24, `取餐：${ord.shopName}`, '#ffd166');
         triggered = true;
@@ -672,6 +692,7 @@ export class RiderRushGame {
       this.state.money = Math.round((this.state.money + earned) * 10) / 10;
       this.state.tipTotal = Math.round((this.state.tipTotal + tip) * 10) / 10;
       this.audio.playDeliver(this.state.combo);
+      this.haptic(18);
       const comboText = this.state.combo >= 3 ? ` 🔥${this.state.combo}连击` : '';
       this.addToast(n.x, n.y - 28, `+¥${earned.toFixed(1)}${comboText}`, '#4ade80', 1.65);
     } else {
@@ -1019,13 +1040,13 @@ export class RiderRushGame {
       btn.disabled = true;
       btn.classList.remove('is-active');
       btn.classList.add('is-cooldown');
-      this.dom.turboLabel.textContent = `充能中 ${Math.ceil(this.state.turboCooldown)}s`;
+      this.dom.turboLabel.textContent = `充能${Math.ceil(this.state.turboCooldown)}s`;
       this.dom.turboSub.textContent = '电驴电池冷却中';
       this.dom.turboBar.style.width = `${((TURBO_COOLDOWN - this.state.turboCooldown) / TURBO_COOLDOWN) * 100}%`;
     } else {
       btn.disabled = false;
       btn.classList.remove('is-active', 'is-cooldown');
-      this.dom.turboLabel.textContent = '电驴冲刺';
+      this.dom.turboLabel.textContent = '冲刺';
       this.dom.turboSub.textContent = '快捷键 E · +65%车速';
       this.dom.turboBar.style.width = '100%';
     }
@@ -1045,18 +1066,20 @@ export class RiderRushGame {
         const el = document.createElement('div');
         if (!ord) {
           el.className = 'bag-slot';
-          el.textContent = `空外卖格 ${i + 1} · 可再接顺路单`;
+          el.innerHTML = `<span class="slot-full-route">空外卖格 ${i + 1} · 可再接顺路单</span><span class="slot-short-route">空位 ${i + 1}</span>`;
         } else {
           el.className = 'bag-slot is-filled';
           el.dataset.orderId = ord.id;
           const statusLabel = ord.status === 'to_pickup' ? '去取货' : '配送中';
           const statusCls = ord.status === 'to_pickup' ? 'status-pickup' : 'status-dropoff';
           const rainTag = ord.acceptedInRain || this.state.rainActive ? ' · 雨天×1.5' : '';
+          const shortDest = `${ord.compoundName.slice(0, 2)}${ord.buildingLabel}`;
           el.innerHTML = `
             <div class="slot-row">
               <div class="slot-route">
                 <span class="order-dot" style="background:${ord.color}"></span>
-                <span>${ord.shopIcon} ${ord.shopName} → ${ord.destName}</span>
+                <span class="slot-full-route">${ord.shopIcon} ${ord.shopName} → ${ord.destName}</span>
+                <span class="slot-short-route">${ord.shopIcon}→${shortDest}</span>
               </div>
               <span class="status-pill ${statusCls}">${statusLabel}</span>
             </div>
@@ -1102,70 +1125,69 @@ export class RiderRushGame {
       this.lastOfferSignature = sig;
       if (this.state.offers.length === 0) {
         this.dom.offerList.innerHTML = `<div class="offer-empty">正在等街坊下单，新单马上叮咚～</div>`;
-        return;
-      }
+      } else {
+        const frag = document.createDocumentFragment();
+        for (const offer of this.state.offers) {
+          const isSelected = offer.id === this.state.selectedOfferId;
+          const card = document.createElement('div');
+          card.className = `offer-card${isSelected ? ' is-selected' : ''}${offer.isVip ? ' is-vip' : ''}`;
+          card.dataset.offerId = offer.id;
 
-      const frag = document.createDocumentFragment();
-      for (const offer of this.state.offers) {
-        const isSelected = offer.id === this.state.selectedOfferId;
-        const card = document.createElement('div');
-        card.className = `offer-card${isSelected ? ' is-selected' : ''}${offer.isVip ? ' is-vip' : ''}`;
-        card.dataset.offerId = offer.id;
+          const rainBonus = this.state.rainActive
+            ? `<span class="tag-mini tag-rain">雨天×1.5</span>`
+            : '';
+          const vipBadge = offer.isVip ? `<span class="tag-mini tag-vip">🌟豪客</span>` : '';
+          const displayPay = (offer.payout * (this.state.rainActive ? RAIN_FEE_MULT : 1)).toFixed(1);
 
-        const rainBonus = this.state.rainActive
-          ? `<span class="tag-mini tag-rain">雨天×1.5</span>`
-          : '';
-        const vipBadge = offer.isVip ? `<span class="tag-mini tag-vip">🌟豪客</span>` : '';
-        const displayPay = (offer.payout * (this.state.rainActive ? RAIN_FEE_MULT : 1)).toFixed(1);
+          let previewHtml = '';
+          if (isSelected) {
+            previewHtml = `
+              <div class="offer-preview-box">
+                <div class="preview-metrics" data-preview-metrics="${offer.id}"></div>
+                <button type="button" class="accept-btn" data-accept-id="${offer.id}" ${bagFull ? 'disabled' : ''}>
+                  ${bagFull ? '外卖箱已满 (3/3)' : '立即接单 (Space)'}
+                </button>
+              </div>
+            `;
+          }
 
-        let previewHtml = '';
-        if (isSelected) {
-          previewHtml = `
-            <div class="offer-preview-box">
-              <div class="preview-metrics" data-preview-metrics="${offer.id}"></div>
-              <button type="button" class="accept-btn" data-accept-id="${offer.id}" ${bagFull ? 'disabled' : ''}>
-                ${bagFull ? '外卖箱已满 (3/3)' : '立即接单 (Space)'}
-              </button>
+          card.innerHTML = `
+            <div class="offer-head">
+              <div class="offer-shop">
+                <span class="shop-icon-pill" style="background:${offer.shopColor}22">${offer.shopIcon}</span>
+                <span>${offer.shopName}</span>
+                ${vipBadge}
+              </div>
+              <div class="offer-payout">${rainBonus}¥${displayPay}</div>
             </div>
+            <div class="offer-dest">
+              <span>送至 <strong>${offer.destName}</strong></span>
+              <span>时限 ${offer.deliveryLimit}s</span>
+            </div>
+            ${previewHtml}
+            <div class="offer-expire-track"><div class="offer-expire-fill" data-expire-bar="${offer.id}"></div></div>
           `;
+
+          card.addEventListener('click', (e) => {
+            const acceptBtn = e.target.closest('[data-accept-id]');
+            if (acceptBtn) {
+              e.stopPropagation();
+              this.acceptOffer(offer.id);
+              return;
+            }
+            this.selectOffer(offer.id);
+          });
+
+          card.addEventListener('dblclick', () => {
+            if (this.state.activeOrders.length < MAX_BAG_SIZE) {
+              this.acceptOffer(offer.id);
+            }
+          });
+
+          frag.appendChild(card);
         }
-
-        card.innerHTML = `
-          <div class="offer-head">
-            <div class="offer-shop">
-              <span class="shop-icon-pill" style="background:${offer.shopColor}22">${offer.shopIcon}</span>
-              <span>${offer.shopName}</span>
-              ${vipBadge}
-            </div>
-            <div class="offer-payout">${rainBonus}¥${displayPay}</div>
-          </div>
-          <div class="offer-dest">
-            <span>送至 <strong>${offer.destName}</strong></span>
-            <span>时限 ${offer.deliveryLimit}s</span>
-          </div>
-          ${previewHtml}
-          <div class="offer-expire-track"><div class="offer-expire-fill" data-expire-bar="${offer.id}"></div></div>
-        `;
-
-        card.addEventListener('click', (e) => {
-          const acceptBtn = e.target.closest('[data-accept-id]');
-          if (acceptBtn) {
-            e.stopPropagation();
-            this.acceptOffer(offer.id);
-            return;
-          }
-          this.selectOffer(offer.id);
-        });
-
-        card.addEventListener('dblclick', () => {
-          if (this.state.activeOrders.length < MAX_BAG_SIZE) {
-            this.acceptOffer(offer.id);
-          }
-        });
-
-        frag.appendChild(card);
+        this.dom.offerList.replaceChildren(frag);
       }
-      this.dom.offerList.replaceChildren(frag);
     }
 
     for (const offer of this.state.offers) {
@@ -1176,9 +1198,11 @@ export class RiderRushGame {
       }
     }
 
-    if (this.state.selectedOfferId && this.state.selectedOfferPreview) {
+    const selectedOffer = this.state.offers.find((o) => o.id === this.state.selectedOfferId);
+
+    if (selectedOffer && this.state.selectedOfferPreview) {
       const metricsEl = this.dom.offerList.querySelector(
-        `[data-preview-metrics="${this.state.selectedOfferId}"]`
+        `[data-preview-metrics="${selectedOffer.id}"]`
       );
       if (metricsEl) {
         const pv = this.state.selectedOfferPreview;
@@ -1192,6 +1216,35 @@ export class RiderRushGame {
           <span>增加约 +${pv.addedTime.toFixed(1)}s</span>
           ${riskHtml}
         `;
+      }
+    }
+
+    // Sync fixed bottom thumb action bar (mobile WeChat mini-game mode)
+    if (this.dom.mobileActionBar && this.dom.btnMobileAccept) {
+      if (selectedOffer) {
+        const displayPay = (selectedOffer.payout * (this.state.rainActive ? RAIN_FEE_MULT : 1)).toFixed(1);
+        this.dom.mobilePreviewTitle.textContent = `${selectedOffer.shopIcon} ${selectedOffer.shopName} → ${selectedOffer.destName}`;
+        if (this.state.selectedOfferPreview) {
+          const pv = this.state.selectedOfferPreview;
+          const riskHtml =
+            pv.lateCount > 0
+              ? `<span class="risk-warn">⚠️ ${pv.lateCount}单超时</span>`
+              : `<span class="risk-ok">✅ 全准时</span>`;
+          this.dom.mobilePreviewMetrics.innerHTML = `
+            <span class="synergy-pill synergy-${pv.synergyLevel}">${pv.synergyTag}</span>
+            <span>+${pv.addedTime.toFixed(1)}s</span>
+            ${riskHtml}
+          `;
+        } else {
+          this.dom.mobilePreviewMetrics.innerHTML = '';
+        }
+        this.dom.btnMobileAccept.disabled = bagFull;
+        this.dom.btnMobileAccept.textContent = bagFull ? '满载 3/3' : `接单 ¥${displayPay}`;
+      } else {
+        this.dom.mobilePreviewTitle.textContent = '等待新订单叮咚…';
+        this.dom.mobilePreviewMetrics.innerHTML = '';
+        this.dom.btnMobileAccept.disabled = true;
+        this.dom.btnMobileAccept.textContent = '暂无新单';
       }
     }
   }
