@@ -1238,3 +1238,296 @@ button {
     max-width: 75%;
   }
 }
+
+/* Leaderboard Button & Modals */
+.rank-nav-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fff6cf, #ffe08a);
+  border: 1.5px solid #d99100;
+  color: #7c4a03;
+  font-size: 12px;
+  font-weight: 800;
+  box-shadow: 0 2px 0 #d99100;
+  transition: transform 0.1s ease, background 0.15s ease;
+  white-space: nowrap;
+}
+
+.rank-nav-btn:hover {
+  background: linear-gradient(180deg, #ffefb0, #ffd466);
+}
+
+.rank-nav-btn:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.start-actions {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.summary-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Global Rank Banner in Summary Modal */
+.global-rank-banner {
+  background: linear-gradient(135deg, #fff8dc 0%, #ffefbd 100%);
+  border: 2px solid #f4c95d;
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.global-rank-banner.is-top30 {
+  background: linear-gradient(135deg, #e7fbf4 0%, #ccf5e8 100%);
+  border-color: #2ec4b6;
+}
+
+.global-rank-banner strong {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.rank-detail {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+/* Nickname Claim Box (Top 30 only) */
+.claim-name-box {
+  background: var(--surface-warm);
+  border: 2px dashed #ff9f1c;
+  border-radius: 14px;
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.claim-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: #9a3412;
+}
+
+.claim-form {
+  display: flex;
+  gap: 8px;
+}
+
+.claim-form input {
+  flex: 1;
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 2px solid var(--border-strong);
+  background: #ffffff;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+  outline: none;
+}
+
+.claim-form input:focus {
+  border-color: var(--accent-orange);
+}
+
+.claim-submit-btn {
+  padding: 9px 16px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+
+.claim-submit-btn:disabled {
+  background: #d5cfc2;
+  color: #7d7567;
+  box-shadow: none;
+  border-color: var(--border-strong);
+  cursor: not-allowed;
+}
+
+.claim-feedback {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0e7a67;
+}
+
+.claim-feedback.is-error {
+  color: var(--accent-red);
+}
+
+/* Top 30 Leaderboard Modal */
+.leaderboard-card {
+  width: min(640px, 100%);
+  max-height: min(86dvh, 720px);
+  gap: 12px;
+}
+
+.leaderboard-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.leaderboard-head h2 {
+  font-family: var(--font-display);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.leaderboard-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.leaderboard-cols {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 82px 58px 62px 72px;
+  gap: 8px;
+  padding: 4px 12px;
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  border-bottom: 1.5px solid var(--border);
+}
+
+.col-num {
+  text-align: right;
+}
+
+.col-strat {
+  text-align: center;
+}
+
+.leaderboard-list {
+  flex: 1;
+  min-height: 160px;
+  max-height: 460px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-right: 4px;
+}
+
+.leaderboard-row {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr) 82px 58px 62px 72px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--surface-warm);
+  border: 1.5px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.leaderboard-row.is-top1 {
+  background: linear-gradient(90deg, #fff8cc, #fffdf0);
+  border-color: #f4b400;
+}
+
+.leaderboard-row.is-top2 {
+  background: linear-gradient(90deg, #f1f5f9, #f8fafc);
+  border-color: #cbd5e1;
+}
+
+.leaderboard-row.is-top3 {
+  background: linear-gradient(90deg, #ffedd5, #fff7ed);
+  border-color: #fb923c;
+}
+
+.leaderboard-row.is-me {
+  outline: 2.5px solid var(--accent-orange);
+  background: #fff3eb;
+}
+
+.lb-rank {
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.lb-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.lb-name.is-unnamed {
+  color: var(--ink-soft);
+  font-weight: 600;
+}
+
+.lb-money {
+  text-align: right;
+  font-family: var(--font-display);
+  font-weight: 700;
+  color: #b45309;
+  font-variant-numeric: tabular-nums;
+}
+
+.lb-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.lb-strat {
+  text-align: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+}
+
+.leaderboard-empty {
+  text-align: center;
+  padding: 40px 16px;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .leaderboard-cols,
+  .leaderboard-row {
+    grid-template-columns: 44px minmax(0, 1fr) 72px 54px;
+  }
+  .leaderboard-cols span:nth-child(5),
+  .leaderboard-cols span:nth-child(6),
+  .leaderboard-row .lb-ontime,
+  .leaderboard-row .lb-strat {
+    display: none;
+  }
+  .claim-form {
+    flex-direction: column;
+  }
+}

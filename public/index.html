@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>小哥快跑 · Rider Rush — 城市外卖路线决策小游戏</title>
-  <meta name="description" content="卡通俯视角外卖骑手路线决策小游戏：点击待接单预览路线、拼顺路单、切换自动规划策略，冲刺午高峰高分！" />
+  <meta name="description" content="卡通俯视角外卖骑手路线决策小游戏：点击待接单预览路线、拼顺路单、切换自动规划策略，冲刺午高峰全服前 30 榜！" />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23ffb703' stroke='%231f2937' stroke-width='4'/%3E%3Cpath d='M16 35c0-11 7-19 16-19s16 8 16 19H16z' fill='%23ff6b35' stroke='%231f2937' stroke-width='3.5'/%3E%3Crect x='22' y='35' width='24' height='8' rx='4' fill='%23ffffff' stroke='%231f2937' stroke-width='3'/%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -64,6 +64,9 @@
           </button>
         </div>
 
+        <button type="button" id="btn-leaderboard" class="rank-nav-btn" title="查看全服前 30 排行榜" aria-label="查看排行榜">
+          🏆 排行榜
+        </button>
         <button type="button" id="btn-mute" class="icon-btn" title="音效开关" aria-label="切换音效">🔊</button>
         <button type="button" id="btn-pause" class="icon-btn" title="暂停/继续 (P)" aria-label="暂停或继续">⏸</button>
         <button type="button" id="btn-restart" class="icon-btn" title="重新开始本局" aria-label="重新开始">↻</button>
@@ -147,7 +150,7 @@
         <div class="start-hero">
           <div class="hero-badge">午高峰 11:00 – 14:00 · 单局 3 分钟</div>
           <h2 id="start-title">🛵 小哥快跑 · Rider Rush</h2>
-          <p class="hero-subtitle">不用手搓方向盘！看准顺路单、灵活切换路线策略，把整座小城的外卖串成一条黄金路线。</p>
+          <p class="hero-subtitle">不用手搓方向盘！看准顺路单、灵活切换路线策略，打进全服前 30 名即可留名上榜！</p>
         </div>
 
         <div class="rules-grid">
@@ -168,8 +171,8 @@
           <div class="rule-item">
             <span class="rule-num">3</span>
             <div>
-              <strong>自动规划可切换</strong>
-              <p>默认「最近贪心」，随时一键切换「全局最短」或「急单优先」。</p>
+              <strong>冲刺前 30 榜</strong>
+              <p>每局完赛显示精确全服名次；排进前 30 名可输入昵称永久留名。</p>
             </div>
           </div>
         </div>
@@ -182,6 +185,7 @@
 
         <div class="start-actions">
           <button type="button" id="btn-start" class="primary-btn start-cta">开始午高峰跑单！</button>
+          <button type="button" id="btn-start-leaderboard" class="secondary-btn">🏆 查看全服前 30 榜</button>
         </div>
       </div>
     </div>
@@ -196,6 +200,28 @@
             <h2 id="summary-title">外卖活地图！</h2>
             <p id="summary-subtitle" class="hero-subtitle">这一趟顺路拼单节奏拉满，街坊邻居全给五星好评！</p>
           </div>
+        </div>
+
+        <!-- Global Rank Banner (always visible for every finished round) -->
+        <div id="sum-rank-banner" class="global-rank-banner" aria-live="polite">
+          <strong id="sum-rank-text">正在计算本局全服排名…</strong>
+          <span id="sum-rank-detail" class="rank-detail"></span>
+        </div>
+
+        <!-- Optional Nickname Submission (only shown when ranked #1-#30 with earnings > 0) -->
+        <div id="claim-name-box" class="claim-name-box is-hidden">
+          <label for="claim-name-input" class="claim-label">🎉 恭喜冲进全服前 30 名！留下你的骑手昵称：</label>
+          <form id="claim-name-form" class="claim-form">
+            <input
+              id="claim-name-input"
+              type="text"
+              maxlength="16"
+              autocomplete="nickname"
+              placeholder="输入昵称（1–16字）"
+            />
+            <button type="submit" id="btn-claim-name" class="primary-btn claim-submit-btn">留名上榜</button>
+          </form>
+          <div id="claim-feedback" class="claim-feedback is-hidden" role="status"></div>
         </div>
 
         <div class="summary-grid">
@@ -227,8 +253,39 @@
 
         <div class="summary-footer">
           <div id="sum-best" class="best-record"></div>
-          <button type="button" id="btn-play-again" class="primary-btn start-cta">再来一局午高峰！</button>
+          <div class="summary-actions">
+            <button type="button" id="btn-summary-leaderboard" class="secondary-btn">🏆 查看前 30 榜</button>
+            <button type="button" id="btn-play-again" class="primary-btn start-cta">再来一局午高峰！</button>
+          </div>
         </div>
+      </div>
+    </div>
+
+    <!-- Global Top 30 Leaderboard Modal -->
+    <div id="leaderboard-overlay" class="modal-backdrop is-hidden" role="dialog" aria-modal="true" aria-labelledby="leaderboard-title">
+      <div class="modal-card leaderboard-card">
+        <div class="leaderboard-head">
+          <div>
+            <div class="hero-badge">实时全服排名 · 按 3 分钟总收入</div>
+            <h2 id="leaderboard-title">🏆 全服午高峰前 30 榜</h2>
+            <p id="leaderboard-meta" class="hero-subtitle">正在读取全服榜单…</p>
+          </div>
+          <div class="leaderboard-head-actions">
+            <button type="button" id="btn-refresh-leaderboard" class="icon-btn" title="刷新榜单" aria-label="刷新排行榜">↻</button>
+            <button type="button" id="btn-close-leaderboard" class="icon-btn" title="关闭" aria-label="关闭排行榜">✕</button>
+          </div>
+        </div>
+
+        <div class="leaderboard-cols" aria-hidden="true">
+          <span>名次</span>
+          <span>骑手昵称</span>
+          <span class="col-num">收入</span>
+          <span class="col-num">送达</span>
+          <span class="col-num">准时率</span>
+          <span class="col-strat">策略</span>
+        </div>
+
+        <div id="leaderboard-list" class="leaderboard-list" role="list"></div>
       </div>
     </div>
   </div>

@@ -1,0 +1,86 @@
+{
+  "entities": {
+    "RunSession": {
+      "title": "Game Run Session",
+      "description": "Server-issued single-use session token created at the start of a 3-minute round to prevent duplicate or premature score submissions.",
+      "type": "object",
+      "properties": {
+        "startedAt": {
+          "type": "number",
+          "description": "Server Unix timestamp (ms) when the round started."
+        },
+        "submitted": {
+          "type": "boolean",
+          "description": "Whether this session has already been finalized into a run record."
+        },
+        "claimTokenHash": {
+          "type": "string",
+          "description": "SHA-256 hex digest of the one-time nickname claim token issued if the round qualifies for Top 30.",
+          "maxLength": 64
+        }
+      },
+      "required": ["startedAt", "submitted", "claimTokenHash"]
+    },
+    "GameRun": {
+      "title": "Completed Game Run",
+      "description": "Final record of a completed 3-minute Lunch Peak run, used to compute exact global ranking and populate the Top 30 Hall of Fame.",
+      "type": "object",
+      "properties": {
+        "money": {
+          "type": "number",
+          "description": "Total earnings in RMB rounded to 1 decimal place (0 to 1500)."
+        },
+        "delivered": {
+          "type": "integer",
+          "description": "Number of delivered orders (0 to 120)."
+        },
+        "onTimeRate": {
+          "type": "integer",
+          "description": "On-time delivery percentage (0 to 100)."
+        },
+        "maxCombo": {
+          "type": "integer",
+          "description": "Longest consecutive on-time delivery streak (0 to 120)."
+        },
+        "strategy": {
+          "type": "string",
+          "description": "Routing strategy used at the end of the round.",
+          "enum": ["greedy", "optimal", "urgent"]
+        },
+        "playerName": {
+          "type": "string",
+          "description": "Optional nickname submitted by Top 30 qualifiers (empty if unnamed or outside Top 30).",
+          "maxLength": 16
+        },
+        "qualifiedTop30": {
+          "type": "boolean",
+          "description": "Whether the run ranked within the Top 30 with positive earnings when completed."
+        },
+        "createdAt": {
+          "type": "number",
+          "description": "Server Unix timestamp (ms) when the run was finalized."
+        }
+      },
+      "required": [
+        "money",
+        "delivered",
+        "onTimeRate",
+        "maxCombo",
+        "strategy",
+        "playerName",
+        "qualifiedTop30",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/run_sessions/{sessionId}": {
+      "schema": "RunSession",
+      "description": "Server-owned session records preventing replay and premature score submissions."
+    },
+    "/runs/{runId}": {
+      "schema": "GameRun",
+      "description": "Server-owned completed game runs backing exact per-round ranking and the Top 30 leaderboard."
+    }
+  }
+}

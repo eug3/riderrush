@@ -1,0 +1,42 @@
+rules_version = '2';
+
+// Assumed Data Model:
+//   Collection /run_sessions/{sessionId} (ID: UUID v4) -> fields:
+//     startedAt: number (required, immutable, Unix ms)
+//     submitted: bool (required)
+//     claimTokenHash: string (required, size <= 64, SHA-256 hex digest or empty)
+//   Collection /runs/{runId} (ID: matching sessionId UUID v4) -> fields:
+//     money: number (required, 0..1500)
+//     delivered: int (required, 0..120)
+//     onTimeRate: int (required, 0..100)
+//     maxCombo: int (required, 0..120)
+//     strategy: string (required, enum: 'greedy' | 'optimal' | 'urgent')
+//     playerName: string (required, size <= 16)
+//     qualifiedTop30: bool (required)
+//     createdAt: number (required, immutable, Unix ms)
+//
+// Access Matrix:
+//   All reads and writes go exclusively through the Node.js backend (server.js)
+//   using firebase-admin/firestore, which bypasses client Security Rules and
+//   enforces session verification, timing checks, rate limits, score validation,
+//   SHA-256 claim token verification, and ranking integrity.
+//   Direct browser/client Firestore SDK access is completely denied:
+//     - /run_sessions/{sessionId} -> get/list/create/update/delete: denied (server only)
+//     - /runs/{runId}             -> get/list/create/update/delete: denied (server only)
+//     - /{document=**}            -> get/list/create/update/delete: denied (default deny)
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /run_sessions/{sessionId} {
+      allow read, write: if false;
+    }
+
+    match /runs/{runId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

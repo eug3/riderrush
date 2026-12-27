@@ -12,6 +12,9 @@ function init() {
     hudCombo: document.getElementById('hud-combo'),
     hudComboChip: document.getElementById('hud-combo-chip'),
     strategyBtns: Array.from(document.querySelectorAll('.strategy-btn')),
+    btnLeaderboard: document.getElementById('btn-leaderboard'),
+    btnStartLeaderboard: document.getElementById('btn-start-leaderboard'),
+    btnSummaryLeaderboard: document.getElementById('btn-summary-leaderboard'),
     btnMute: document.getElementById('btn-mute'),
     btnPause: document.getElementById('btn-pause'),
     btnRestart: document.getElementById('btn-restart'),
@@ -34,6 +37,14 @@ function init() {
     summaryRank: document.getElementById('summary-rank'),
     summaryTitle: document.getElementById('summary-title'),
     summarySubtitle: document.getElementById('summary-subtitle'),
+    sumRankBanner: document.getElementById('sum-rank-banner'),
+    sumRankText: document.getElementById('sum-rank-text'),
+    sumRankDetail: document.getElementById('sum-rank-detail'),
+    claimNameBox: document.getElementById('claim-name-box'),
+    claimNameForm: document.getElementById('claim-name-form'),
+    claimNameInput: document.getElementById('claim-name-input'),
+    btnClaimName: document.getElementById('btn-claim-name'),
+    claimFeedback: document.getElementById('claim-feedback'),
     sumMoney: document.getElementById('sum-money'),
     sumDelivered: document.getElementById('sum-delivered'),
     sumOntime: document.getElementById('sum-ontime'),
@@ -41,7 +52,12 @@ function init() {
     sumTips: document.getElementById('sum-tips'),
     sumSpecial: document.getElementById('sum-special'),
     sumBest: document.getElementById('sum-best'),
-    btnPlayAgain: document.getElementById('btn-play-again')
+    btnPlayAgain: document.getElementById('btn-play-again'),
+    leaderboardOverlay: document.getElementById('leaderboard-overlay'),
+    leaderboardMeta: document.getElementById('leaderboard-meta'),
+    leaderboardList: document.getElementById('leaderboard-list'),
+    btnRefreshLeaderboard: document.getElementById('btn-refresh-leaderboard'),
+    btnCloseLeaderboard: document.getElementById('btn-close-leaderboard')
   };
 
   window.riderRushGame = new RiderRushGame(dom);

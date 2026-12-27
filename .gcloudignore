@@ -10,3 +10,5 @@ coverage/
 *.tsbuildinfo
 .DS_Store
 README.md
+firestore.rules
+firebase-blueprint.json

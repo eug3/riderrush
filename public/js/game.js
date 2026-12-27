@@ -1,5 +1,5 @@
 /**
- * Main Game Loop, Simulation State, Easter Eggs, and Stable DOM Updates.
+ * Main Game Loop, Simulation State, Easter Eggs, Leaderboard API, and Stable DOM Updates.
  * Important: offer list cards are ONLY rebuilt when offer IDs / active order count / selection change,
  * so live countdown updates never drop user click events!
  */
@@ -38,6 +38,12 @@ export class RiderRushGame {
     this.orderSeq = 1;
     this.colorIdx = 0;
     this.uiTickAcc = 0;
+    this.roundToken = 0;
+    this.autoPausedForBoard = false;
+    this.latestRunId = null;
+    this.latestClaimToken = null;
+    this.latestRank = null;
+    this.cachedLeaderboard = null;
 
     this.resetState('intro');
     this.bindEvents();
@@ -46,12 +52,20 @@ export class RiderRushGame {
   }
 
   resetState(nextMode = 'playing') {
+    this.roundToken += 1;
+    const myRoundToken = this.roundToken;
+    this.autoPausedForBoard = false;
+    this.latestRunId = null;
+    this.latestClaimToken = null;
+    this.latestRank = null;
+
     const hub = CITY.nodesMap.get(CITY.hubNodeId);
     this.state = {
       mode: nextMode, // 'intro' | 'playing' | 'summary'
       paused: false,
       elapsed: 0,
       strategy: 'greedy',
+      sessionId: null,
 
       money: 0,
       tipTotal: 0,
@@ -93,10 +107,8 @@ export class RiderRushGame {
       toasts: []
     };
 
-    // Waypoint travel queue
     this.travelWaypoints = [];
 
-    // Seed 3 appealing initial offers immediately
     this.spawnOffer({ forceNormal: true });
     this.spawnOffer({ forceNormal: true });
     this.spawnOffer({ forceNormal: true });
@@ -105,9 +117,31 @@ export class RiderRushGame {
 
     this.lastOfferSignature = '';
     this.lastBagSignature = '';
+    this.dom.claimNameBox.classList.add('is-hidden');
+    this.dom.leaderboardOverlay.classList.add('is-hidden');
     this.updateOverlayVisibility();
     this.syncStrategyButtons();
     this.renderAllDOM(true);
+
+    if (nextMode === 'playing') {
+      this.startServerSession(myRoundToken);
+    }
+  }
+
+  async startServerSession(myRoundToken) {
+    try {
+      const res = await fetch('/api/runs/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' }
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (this.roundToken === myRoundToken && data.sessionId) {
+        this.state.sessionId = data.sessionId;
+      }
+    } catch {
+      // Offline / network issue: game stays fully playable locally
+    }
   }
 
   bindEvents() {
@@ -142,6 +176,19 @@ export class RiderRushGame {
 
     this.dom.btnTurbo.addEventListener('click', () => this.activateTurbo());
 
+    this.dom.btnLeaderboard.addEventListener('click', () => this.openLeaderboard());
+    this.dom.btnStartLeaderboard.addEventListener('click', () => this.openLeaderboard());
+    this.dom.btnSummaryLeaderboard.addEventListener('click', () => this.openLeaderboard());
+    this.dom.btnCloseLeaderboard.addEventListener('click', () => this.closeLeaderboard());
+    this.dom.btnRefreshLeaderboard.addEventListener('click', () => this.loadLeaderboard());
+    this.dom.leaderboardOverlay.addEventListener('click', (e) => {
+      if (e.target === this.dom.leaderboardOverlay) {
+        this.closeLeaderboard();
+      }
+    });
+
+    this.dom.claimNameForm.addEventListener('submit', (e) => this.handleClaimNameSubmit(e));
+
     this.dom.strategyBtns.forEach((btn) => {
       btn.addEventListener('click', () => {
         const strat = btn.dataset.strategy;
@@ -149,7 +196,6 @@ export class RiderRushGame {
       });
     });
 
-    // Click pending order bubbles on the city map
     this.dom.canvas.addEventListener('click', (e) => {
       if (this.state.mode !== 'playing') return;
       const hitOfferId = this.renderer.hitTestMap(e.clientX, e.clientY);
@@ -158,8 +204,12 @@ export class RiderRushGame {
       }
     });
 
-    // Keyboard shortcuts
     window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !this.dom.leaderboardOverlay.classList.contains('is-hidden')) {
+        this.closeLeaderboard();
+        return;
+      }
+      if (!this.dom.leaderboardOverlay.classList.contains('is-hidden')) return;
       if (this.state.mode !== 'playing') return;
       const tag = e.target?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
@@ -282,7 +332,6 @@ export class RiderRushGame {
       this.handleStopArrival(order.shopNodeId);
     }
 
-    // Auto-select next offer so preview stays handy
     if (this.state.selectedOfferId === offerId) {
       this.state.selectedOfferId = this.state.offers[0]?.id ?? null;
     }
@@ -379,7 +428,6 @@ export class RiderRushGame {
       speedMult
     );
 
-    // Clone waypoint queue so rider follows exact road polyline smoothly
     this.travelWaypoints = this.state.activePlan.waypoints.slice(1).map((wp) => ({ ...wp }));
 
     if (this.state.selectedOfferId) {
@@ -420,7 +468,6 @@ export class RiderRushGame {
   }
 
   update(dt) {
-    // Animate floating world toasts regardless
     for (let i = this.state.toasts.length - 1; i >= 0; i--) {
       const t = this.state.toasts[i];
       t.age += dt;
@@ -435,7 +482,6 @@ export class RiderRushGame {
       return;
     }
 
-    // Turbo cooldown & duration
     if (this.state.turboActive) {
       this.state.turboRemaining -= dt;
       if (this.state.turboRemaining <= 0) {
@@ -447,7 +493,6 @@ export class RiderRushGame {
       this.state.turboCooldown = Math.max(0, this.state.turboCooldown - dt);
     }
 
-    // Rain Easter Egg scheduler
     for (const startAt of this.state.rainSchedule) {
       if (!this.state.rainTriggered.has(startAt) && this.state.elapsed >= startAt) {
         this.state.rainTriggered.add(startAt);
@@ -468,12 +513,10 @@ export class RiderRushGame {
       }
     }
 
-    // Countdown active orders
     for (const ord of this.state.activeOrders) {
       ord.timeLeft -= dt;
     }
 
-    // Countdown pending offers (grab expiry)
     let offersChanged = false;
     for (let i = this.state.offers.length - 1; i >= 0; i--) {
       this.state.offers[i].grabTimeLeft -= dt;
@@ -486,7 +529,6 @@ export class RiderRushGame {
       }
     }
 
-    // Spawner
     const phase = this.getPhaseInfo();
     this.state.nextSpawnTimer -= dt;
     if (this.state.nextSpawnTimer <= 0 && this.state.offers.length < phase.targetOffers) {
@@ -497,7 +539,6 @@ export class RiderRushGame {
       this.state.nextSpawnTimer = 1.6;
     }
 
-    // Advance rider smoothly along planned waypoints
     const arrivedNodeId = this.advanceRider(dt);
     if (arrivedNodeId) {
       const hadEvents = this.handleStopArrival(arrivedNodeId);
@@ -507,7 +548,6 @@ export class RiderRushGame {
       }
     }
 
-    // Refresh preview periodically without destroying DOM cards
     this.uiTickAcc += dt;
     if (offersChanged) {
       this.recomputePlans();
@@ -587,7 +627,6 @@ export class RiderRushGame {
 
   handleStopArrival(nodeId) {
     let triggered = false;
-    // Dropoffs first (free up bag & award immediately)
     for (let i = this.state.activeOrders.length - 1; i >= 0; i--) {
       const ord = this.state.activeOrders[i];
       if (ord.status === 'picked_up' && ord.destNodeId === nodeId) {
@@ -595,7 +634,6 @@ export class RiderRushGame {
         triggered = true;
       }
     }
-    // Pickups at same node (e.g. multiple orders from same shop!)
     for (const ord of this.state.activeOrders) {
       if (ord.status === 'to_pickup' && ord.shopNodeId === nodeId) {
         ord.status = 'picked_up';
@@ -694,9 +732,232 @@ export class RiderRushGame {
     this.dom.sumCombo.textContent = `${this.state.maxCombo} 连击`;
     this.dom.sumTips.textContent = `¥${this.state.tipTotal.toFixed(1)}`;
     this.dom.sumSpecial.textContent = `${this.state.specialCount} 单`;
-    this.dom.sumBest.textContent = `历史最高收入：¥${Number(best).toFixed(1)}`;
+    this.dom.sumBest.textContent = `本机最高收入：¥${Number(best).toFixed(1)}`;
+
+    // Prepare global ranking state
+    this.dom.sumRankBanner.classList.remove('is-top30');
+    this.dom.sumRankText.textContent = '正在计算本局全服排名…';
+    this.dom.sumRankDetail.textContent = '';
+    this.dom.claimNameBox.classList.add('is-hidden');
+    this.dom.claimFeedback.classList.add('is-hidden');
+    this.dom.claimFeedback.classList.remove('is-error');
+    this.dom.claimNameForm.classList.remove('is-hidden');
+    this.dom.claimNameInput.value = '';
+    this.dom.btnClaimName.disabled = false;
 
     this.updateOverlayVisibility();
+
+    this.submitFinishedRun(this.roundToken, {
+      sessionId: this.state.sessionId,
+      money: this.state.money,
+      delivered: this.state.delivered,
+      onTimeRate,
+      maxCombo: this.state.maxCombo,
+      strategy: this.state.strategy
+    });
+  }
+
+  async submitFinishedRun(myRoundToken, payload) {
+    if (!payload.sessionId) {
+      this.dom.sumRankText.textContent = '未连接上全服榜单';
+      this.dom.sumRankDetail.textContent = '本局成绩已保存在当前浏览器';
+      return;
+    }
+
+    try {
+      const res = await fetch('/api/runs/finish', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (this.roundToken !== myRoundToken) return;
+
+      if (!res.ok) {
+        this.dom.sumRankText.textContent = '暂未计入全服榜';
+        this.dom.sumRankDetail.textContent = data.error || '请稍后重试';
+        return;
+      }
+
+      this.latestRunId = data.runId;
+      this.latestClaimToken = data.claimToken;
+      this.latestRank = data.rank;
+      if (data.leaderboard) {
+        this.cachedLeaderboard = data.leaderboard;
+      }
+
+      this.dom.sumRankBanner.classList.toggle('is-top30', Boolean(data.canSubmitName));
+      this.dom.sumRankText.textContent = data.canSubmitName
+        ? `🎉 本局全服第 ${data.rank} 名（进入前 ${data.topLimit} 榜！）`
+        : `本局全服第 ${data.rank} 名`;
+
+      if (data.canSubmitName) {
+        this.dom.sumRankDetail.textContent = `共 ${data.totalRuns} 局完赛 · 击败 ${data.beatPercent}% 骑手`;
+        this.dom.claimNameBox.classList.remove('is-hidden');
+      } else {
+        const extra =
+          payload.money <= 0
+            ? '完成至少 1 单即可冲刺留名榜'
+            : data.gapToTop30 > 0
+              ? `距前 ${data.topLimit} 留名线还差 ¥${Number(data.gapToTop30).toFixed(1)}`
+              : `再拼一单就冲进前 ${data.topLimit} 啦`;
+        this.dom.sumRankDetail.textContent = `共 ${data.totalRuns} 局完赛 · 击败 ${data.beatPercent}% 骑手 · ${extra}`;
+      }
+    } catch {
+      if (this.roundToken !== myRoundToken) return;
+      this.dom.sumRankText.textContent = '排行榜连接失败';
+      this.dom.sumRankDetail.textContent = '本局成绩已保存在当前浏览器';
+    }
+  }
+
+  async handleClaimNameSubmit(e) {
+    e.preventDefault();
+    const rawName = this.dom.claimNameInput.value.trim();
+    if (!rawName || Array.from(rawName).length > 16) {
+      this.dom.claimFeedback.textContent = '请输入 1–16 个字的骑手昵称';
+      this.dom.claimFeedback.classList.remove('is-hidden');
+      this.dom.claimFeedback.classList.add('is-error');
+      return;
+    }
+    if (!this.latestRunId || !this.latestClaimToken) return;
+
+    this.dom.btnClaimName.disabled = true;
+    this.dom.claimFeedback.classList.add('is-hidden');
+
+    try {
+      const res = await fetch('/api/runs/claim-name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          runId: this.latestRunId,
+          claimToken: this.latestClaimToken,
+          playerName: rawName
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        this.dom.btnClaimName.disabled = false;
+        this.dom.claimFeedback.textContent = data.error || '留名失败，请重试';
+        this.dom.claimFeedback.classList.remove('is-hidden');
+        this.dom.claimFeedback.classList.add('is-error');
+        return;
+      }
+
+      if (data.leaderboard) {
+        this.cachedLeaderboard = data.leaderboard;
+      }
+      this.dom.claimNameForm.classList.add('is-hidden');
+      this.dom.claimFeedback.textContent = `✅ 已以「${data.playerName}」荣登全服第 ${this.latestRank} 名！`;
+      this.dom.claimFeedback.classList.remove('is-hidden', 'is-error');
+    } catch {
+      this.dom.btnClaimName.disabled = false;
+      this.dom.claimFeedback.textContent = '网络开小差了，请再试一次';
+      this.dom.claimFeedback.classList.remove('is-hidden');
+      this.dom.claimFeedback.classList.add('is-error');
+    }
+  }
+
+  openLeaderboard() {
+    if (this.state.mode === 'playing' && !this.state.paused) {
+      this.state.paused = true;
+      this.autoPausedForBoard = true;
+      this.updateOverlayVisibility();
+    }
+    this.dom.leaderboardOverlay.classList.remove('is-hidden');
+    if (this.cachedLeaderboard) {
+      this.renderLeaderboard(this.cachedLeaderboard);
+    }
+    this.loadLeaderboard();
+  }
+
+  closeLeaderboard() {
+    this.dom.leaderboardOverlay.classList.add('is-hidden');
+    if (this.autoPausedForBoard && this.state.mode === 'playing') {
+      this.autoPausedForBoard = false;
+      this.state.paused = false;
+      this.updateOverlayVisibility();
+    }
+  }
+
+  async loadLeaderboard() {
+    this.dom.leaderboardMeta.textContent = '正在刷新全服榜单…';
+    try {
+      const res = await fetch('/api/leaderboard', { cache: 'no-store' });
+      if (!res.ok) throw new Error('bad status');
+      const board = await res.json();
+      this.cachedLeaderboard = board;
+      this.renderLeaderboard(board);
+    } catch {
+      this.dom.leaderboardMeta.textContent = '暂时无法读取排行榜，请稍后点击右上角刷新';
+      if (!this.cachedLeaderboard) {
+        this.dom.leaderboardList.replaceChildren();
+        const empty = document.createElement('div');
+        empty.className = 'leaderboard-empty';
+        empty.textContent = '网络连接失败，请稍后重试。';
+        this.dom.leaderboardList.appendChild(empty);
+      }
+    }
+  }
+
+  renderLeaderboard(board) {
+    const entries = board?.entries || [];
+    const totalRuns = board?.totalRuns ?? 0;
+    const cutoffText =
+      entries.length >= (board?.topLimit || 30)
+        ? ` · 上榜门槛 ¥${Number(board.cutoffMoney || 0).toFixed(1)}`
+        : '';
+    this.dom.leaderboardMeta.textContent = `共 ${totalRuns} 局完赛记录 · 按 3 分钟总收入排名${cutoffText}`;
+
+    const frag = document.createDocumentFragment();
+    if (entries.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'leaderboard-empty';
+      empty.textContent = '榜单虚位以待，成为第一位冲上全服榜首的骑手吧！';
+      frag.appendChild(empty);
+      this.dom.leaderboardList.replaceChildren(frag);
+      return;
+    }
+
+    for (const entry of entries) {
+      const row = document.createElement('div');
+      const classes = ['leaderboard-row'];
+      if (entry.rank === 1) classes.push('is-top1');
+      else if (entry.rank === 2) classes.push('is-top2');
+      else if (entry.rank === 3) classes.push('is-top3');
+      if (this.latestRunId && entry.runId === this.latestRunId) classes.push('is-me');
+      row.className = classes.join(' ');
+      row.setAttribute('role', 'listitem');
+
+      const rankEl = document.createElement('span');
+      rankEl.className = 'lb-rank';
+      rankEl.textContent =
+        entry.rank === 1 ? '🥇' : entry.rank === 2 ? '🥈' : entry.rank === 3 ? '🥉' : `#${entry.rank}`;
+
+      const nameEl = document.createElement('span');
+      nameEl.className = `lb-name${entry.isUnnamed ? ' is-unnamed' : ''}`;
+      nameEl.textContent = entry.playerName || '神秘小哥';
+
+      const moneyEl = document.createElement('span');
+      moneyEl.className = 'lb-money';
+      moneyEl.textContent = `¥${Number(entry.money).toFixed(1)}`;
+
+      const deliveredEl = document.createElement('span');
+      deliveredEl.className = 'lb-num';
+      deliveredEl.textContent = `${entry.delivered}单`;
+
+      const onTimeEl = document.createElement('span');
+      onTimeEl.className = 'lb-num lb-ontime';
+      onTimeEl.textContent = `${entry.onTimeRate}%`;
+
+      const stratEl = document.createElement('span');
+      stratEl.className = 'lb-strat';
+      stratEl.textContent = STRATEGY_NAMES[entry.strategy] || '最近贪心';
+
+      row.append(rankEl, nameEl, moneyEl, deliveredEl, onTimeEl, stratEl);
+      frag.appendChild(row);
+    }
+
+    this.dom.leaderboardList.replaceChildren(frag);
   }
 
   // ---- DOM Rendering (Stable, click-safe!) ----
@@ -709,7 +970,6 @@ export class RiderRushGame {
   }
 
   renderHUD() {
-    // Clock: 11:00 -> 14:00
     const minsTotal = Math.min(ROUND_DURATION, Math.floor(this.state.elapsed));
     const hour = 11 + Math.floor(minsTotal / 60);
     const mins = minsTotal % 60;
@@ -732,13 +992,11 @@ export class RiderRushGame {
     this.dom.hudCombo.textContent = `×${comboMult.toFixed(1)}`;
     this.dom.hudComboChip.classList.toggle('is-hot', this.state.combo >= 3);
 
-    // Weather banner
     this.dom.weatherBanner.classList.toggle('is-hidden', !this.state.rainActive);
     if (this.state.rainActive) {
       this.dom.weatherTimer.textContent = `${Math.ceil(this.state.rainRemaining)}s`;
     }
 
-    // Rider status pill
     const nextStop = this.state.activePlan?.stops?.[0];
     if (!nextStop) {
       this.dom.riderStatusText.textContent = '待命中 · 点击右侧订单查看顺路预览';
@@ -814,7 +1072,6 @@ export class RiderRushGame {
       this.dom.bagSlots.replaceChildren(frag);
     }
 
-    // Update live timers in place
     for (const ord of this.state.activeOrders) {
       const slotEl = this.dom.bagSlots.querySelector(`[data-order-id="${ord.id}"]`);
       const timerEl = this.dom.bagSlots.querySelector(`[data-timer-for="${ord.id}"]`);
@@ -911,7 +1168,6 @@ export class RiderRushGame {
       this.dom.offerList.replaceChildren(frag);
     }
 
-    // Update live grab-expiry bars and preview synergy metrics in place
     for (const offer of this.state.offers) {
       const expireEl = this.dom.offerList.querySelector(`[data-expire-bar="${offer.id}"]`);
       if (expireEl) {
